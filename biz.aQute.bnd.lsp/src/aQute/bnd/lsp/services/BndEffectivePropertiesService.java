@@ -108,27 +108,71 @@ public class BndEffectivePropertiesService {
 
 	private Result collect(Processor owner, File file, Integer version, boolean expanded, boolean merge) {
 		boolean merged = expanded && merge;
+		List<PropertyKey> visible = PropertyKey.findVisible(owner.getPropertyKeys(key -> true));
 		Map<String, List<PropertyKey>> groups = new LinkedHashMap<>();
-		for (PropertyKey property : PropertyKey.findVisible(owner.getPropertyKeys(key -> true))) {
-			String stem = BndEditModel.getStem(property.key());
-			String key = merged && (Syntax.isInstruction(stem) || Constants.MERGED_HEADERS.contains(stem))
-				? stem : property.key();
+		for (PropertyKey property : visible) {
+			String key = merged ? mergedKey(property.key()) : property.key();
 			groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(property);
+		}
+		Map<String, List<PropertyKey>> effectiveGroups;
+		if (merged) {
+			Map<String, List<PropertyKey>> decoratorsByBase = new LinkedHashMap<>();
+			for (Map.Entry<String, List<PropertyKey>> entry : groups.entrySet()) {
+				String key = entry.getKey();
+				if (isDecoratorKey(key)) {
+					String base = BndEditModel.getStem(key);
+					decoratorsByBase.computeIfAbsent(base, ignored -> new ArrayList<>()).addAll(entry.getValue());
+				}
+			}
+			effectiveGroups = new LinkedHashMap<>();
+			for (Map.Entry<String, List<PropertyKey>> entry : groups.entrySet()) {
+				String key = entry.getKey();
+				if (isDecoratorKey(key)) {
+					String base = BndEditModel.getStem(key);
+					if (!groups.containsKey(base) && !effectiveGroups.containsKey(base)
+						&& groups.containsKey(base + "++")) {
+						try (Processor probe = new Processor(owner)) {
+							probe.setBase(owner.getBase());
+							probe.setPropertiesFile(file);
+							if (!probe.decorated(base).isEmpty()) {
+								effectiveGroups.put(base, new ArrayList<>(decoratorsByBase.get(base)));
+							}
+						} catch (Exception ignored) {
+							// Base evaluation errors will be reported on the decorator row if any.
+						}
+					}
+					effectiveGroups.put(key, entry.getValue());
+				} else {
+					List<PropertyKey> allProps = new ArrayList<>(entry.getValue());
+					if (decoratorsByBase.containsKey(key)) {
+						allProps.addAll(decoratorsByBase.get(key));
+					}
+					effectiveGroups.put(key, allProps);
+				}
+			}
+		} else {
+			effectiveGroups = groups;
 		}
 		List<Row> rows = new ArrayList<>();
 		StringBuilder source = new StringBuilder();
 		List<String> diagnostics = new ArrayList<>(owner.getErrors());
 		diagnostics.addAll(owner.getWarnings());
-		for (Map.Entry<String, List<PropertyKey>> entry : groups.entrySet()) {
+		for (Map.Entry<String, List<PropertyKey>> entry : effectiveGroups.entrySet()) {
 			String key = entry.getKey();
 			List<String> errors = new ArrayList<>();
 			String value = "";
 			try (Processor evaluation = new Processor(owner)) {
 				evaluation.setBase(owner.getBase());
 				evaluation.setPropertiesFile(file);
-				value = !expanded ? entry.getValue().get(0).getRawValue()
-					: merged && (Syntax.isInstruction(key) || Constants.MERGED_HEADERS.contains(key))
-						? evaluation.decorated(key).toString() : evaluation.getProperty(key);
+				if (!expanded) {
+					value = entry.getValue().get(0).getRawValue();
+				} else if (merged && isDecoratorKey(key)) {
+					value = evaluation.mergeProperties(key);
+				} else if (merged && (Syntax.isInstruction(key) || Constants.MERGED_HEADERS.contains(key))) {
+					value = evaluation.decorated(key).toString();
+				} else {
+					value = evaluation.getProperty(key);
+				}
 				errors.addAll(evaluation.getErrors());
 				errors.addAll(evaluation.getWarnings());
 			} catch (Exception exception) {
@@ -137,7 +181,8 @@ public class BndEffectivePropertiesService {
 			value = value == null ? "" : value;
 			String formatted = value;
 			try {
-				formatted = BndEditModel.format(key, value);
+				String candidate = BndEditModel.format(key, value);
+				formatted = candidate == null ? value : candidate;
 			} catch (Exception exception) {
 				errors.add(String.valueOf(exception.getMessage()));
 			}
@@ -152,6 +197,27 @@ public class BndEffectivePropertiesService {
 		owner.getSelfAndAncestors().forEach(dependency -> dependencies.add(dependency.toURI().toString()));
 		return new Result(1, file.toURI().toString(), version, expanded, merged, rows, source.toString(),
 			new ArrayList<>(dependencies), diagnostics);
+	}
+
+	static String mergedKey(String key) {
+		String stem = BndEditModel.getStem(key);
+		if (!Syntax.isInstruction(stem) && !Constants.MERGED_HEADERS.contains(stem)) {
+			return key;
+		}
+		int dot = key.indexOf('.');
+		String head = dot < 0 ? key : key.substring(0, dot);
+		if (head.equals(stem) || head.equals(stem + "+") || head.equals(stem + "++")) {
+			return head;
+		}
+		return key;
+	}
+
+	static boolean isDecoratorKey(String key) {
+		String stem = BndEditModel.getStem(key);
+		if (!Syntax.isInstruction(stem) && !Constants.MERGED_HEADERS.contains(stem)) {
+			return false;
+		}
+		return key.equals(stem + "+") || key.equals(stem + "++");
 	}
 
 	private static String escape(String text, boolean key) {
