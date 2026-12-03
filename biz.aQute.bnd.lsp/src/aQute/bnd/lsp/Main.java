@@ -11,9 +11,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class Main {
-	private static final Logger logger = LoggerFactory.getLogger(Main.class);
+	private static final Logger		logger						= LoggerFactory.getLogger(Main.class);
+	static final String[]			XML_ENTITY_LIMIT_PROPERTIES	= {
+		"jdk.xml.maxGeneralEntitySizeLimit",
+		"jdk.xml.totalEntitySizeLimit",
+		"jdk.xml.entityExpansionLimit",
+	};
 
 	public static void main(String[] args) {
+		configureXmlEntityLimits();
 		int port = -1;
 
 		for (int i = 0; i < args.length; i++) {
@@ -43,6 +49,18 @@ public class Main {
 		} catch (Exception e) {
 			logger.error("bnd Language Server terminated with error", e);
 			System.exit(1);
+		}
+	}
+
+	/**
+	 * Disable JDK 24+ JAXP entity size limits unless explicitly configured on
+	 * the JVM command line, so large OSGi/P2 repository indexes can be parsed.
+	 */
+	static void configureXmlEntityLimits() {
+		for (String property : XML_ENTITY_LIMIT_PROPERTIES) {
+			if (System.getProperty(property) == null) {
+				System.setProperty(property, "0");
+			}
 		}
 	}
 
