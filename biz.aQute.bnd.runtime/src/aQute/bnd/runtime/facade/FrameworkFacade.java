@@ -128,9 +128,9 @@ public class FrameworkFacade implements SnapshotProvider {
 		ListenerHook listeners = new ListenerHook() {
 
 			@Override
-			public void added(Collection<ListenerInfo> listeners) {
-				synchronized (listeners) {
-					for (ListenerInfo li : listeners) {
+			public void added(Collection<ListenerInfo> infos) {
+				synchronized (serviceListeners) {
+					for (ListenerInfo li : infos) {
 						Bundle b = li.getBundleContext()
 							.getBundle();
 						serviceListeners.add(b, li);
@@ -139,9 +139,9 @@ public class FrameworkFacade implements SnapshotProvider {
 			}
 
 			@Override
-			public void removed(Collection<ListenerInfo> listeners) {
-				synchronized (listeners) {
-					for (ListenerInfo li : listeners) {
+			public void removed(Collection<ListenerInfo> infos) {
+				synchronized (serviceListeners) {
+					for (ListenerInfo li : infos) {
 						Bundle b = li.getBundleContext()
 							.getBundle();
 						serviceListeners.removeValue(b, li);
@@ -213,20 +213,18 @@ public class FrameworkFacade implements SnapshotProvider {
 			xbundle.revisions = revisions.getRevisions()
 				.size();
 
-			if (serviceListeners.containsKey(b)) {
-				for (ListenerInfo li : serviceListeners.get(b)) {
-					Map<String, Object> bean = asBean(ListenerInfo.class, li);
-					ServiceReference<?>[] allRefs = context.getAllServiceReferences(null, li.getFilter());
-					List<ServiceReference<?>> all = new ArrayList<>(asList(allRefs));
-					List<ServiceReference<?>> partial = asList(b.getBundleContext()
-						.getAllServiceReferences(null, li.getFilter()));
-					all.removeAll(partial);
-					List<Long> hidden = all.stream()
-						.map(sr -> (Long) sr.getProperty(Constants.SERVICE_ID))
-						.collect(Collectors.toList());
-					bean.put("hidden", hidden);
-					xbundle.waiting.add(bean);
-				}
+			for (ListenerInfo li : getServiceListeners(b)) {
+				Map<String, Object> bean = asBean(ListenerInfo.class, li);
+				ServiceReference<?>[] allRefs = context.getAllServiceReferences(null, li.getFilter());
+				List<ServiceReference<?>> all = new ArrayList<>(asList(allRefs));
+				List<ServiceReference<?>> partial = asList(b.getBundleContext()
+					.getAllServiceReferences(null, li.getFilter()));
+				all.removeAll(partial);
+				List<Long> hidden = all.stream()
+					.map(sr -> (Long) sr.getProperty(Constants.SERVICE_ID))
+					.collect(Collectors.toList());
+				bean.put("hidden", hidden);
+				xbundle.waiting.add(bean);
 			}
 
 			verifyThatExportedPackagesAreImportableWhenExportedByFramework(xframework, frameworkExports, b);
@@ -379,6 +377,13 @@ public class FrameworkFacade implements SnapshotProvider {
 			return Collections.emptyList();
 
 		return Arrays.asList(refs);
+	}
+
+	private List<ListenerInfo> getServiceListeners(Bundle bundle) {
+		synchronized (serviceListeners) {
+			List<ListenerInfo> listeners = serviceListeners.get(bundle);
+			return listeners == null ? Collections.emptyList() : new ArrayList<>(listeners);
+		}
 	}
 
 }
