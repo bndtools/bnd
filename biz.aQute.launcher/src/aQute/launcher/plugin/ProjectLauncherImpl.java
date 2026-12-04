@@ -36,6 +36,7 @@ import aQute.bnd.build.Container;
 import aQute.bnd.build.Project;
 import aQute.bnd.build.ProjectLauncher;
 import aQute.bnd.header.Attrs;
+import aQute.bnd.header.Parameters;
 import aQute.bnd.help.instructions.LauncherInstructions.Executable;
 import aQute.bnd.help.instructions.LauncherInstructions.RunOption;
 import aQute.bnd.osgi.Builder;
@@ -72,6 +73,8 @@ public class ProjectLauncherImpl extends ProjectLauncher {
 	private final List<String>	launcherpath		= new ArrayList<>();
 
 	private File				preTemp;
+	private boolean				shutdownHook;
+	private long				shutdownHookTimeout	= 10_000L;
 
 	final private File			launchPropertiesFile;
 	boolean						prepared;
@@ -120,6 +123,20 @@ public class ProjectLauncherImpl extends ProjectLauncher {
 
 		// Make sure the launcher is on the runpath
 		addClasspath(container);
+
+		Parameters runshutdownhook = new Parameters(getProject().getProperty(Constants.RUNSHUTDOWNHOOK), getProject());
+		shutdownHook = false;
+		shutdownHookTimeout = 10_000L;
+		runshutdownhook.stream()
+			.findFirst()
+			.ifPresent(entry -> {
+				shutdownHook = Processor.isTrue(entry.getKey());
+				String timeout = entry.getValue()
+					.get(Constants.RUNSHUTDOWNHOOK_TIMEOUT);
+				if (timeout != null) {
+					shutdownHookTimeout = Long.parseLong(timeout.trim());
+				}
+			});
 
 	}
 
@@ -241,6 +258,8 @@ public class ProjectLauncherImpl extends ProjectLauncher {
 		lc.activationEager = launcherInstrs.runoptions()
 			.contains(RunOption.eager);
 		lc.frameworkRestart = isRunFrameworkRestart();
+		lc.shutdownHook = shutdownHook;
+		lc.shutdownHookTimeout = shutdownHookTimeout;
 
 		if (!exported && !getNotificationListeners().isEmpty()) {
 			if (listenerComms == null) {

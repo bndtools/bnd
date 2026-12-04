@@ -36,6 +36,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledIf;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -322,6 +324,63 @@ public class AlsoLauncherTest {
 
 			assertThat(p.getProperty("launch.keep")).isEqualTo("true");
 
+		}
+	}
+
+	@Test
+	public void testExportWithRunShutdownHook() throws Exception {
+		project.setProperty("-runshutdownhook", "true;timeout=23456");
+		Entry<String, Resource> export = project.export("bnd.executablejar", null);
+		assertThat(project.check()).isTrue();
+		assertThat(export).isNotNull();
+
+		try (Jar jar = new Jar(".", export.getValue()
+			.openInputStream())) {
+			Resource resource = jar.getResource("launcher.properties");
+			assertThat(resource).isNotNull();
+
+			Properties p = new Properties();
+			p.load(resource.openInputStream());
+
+			assertThat(p.getProperty("launch.shutdown.hook")).isEqualTo("true");
+			assertThat(p.getProperty("launch.shutdown.hook.timeout")).isEqualTo("23456");
+		}
+	}
+
+	@Test
+	@DisabledOnOs(OS.WINDOWS)
+	public void testShutdownHookStopsFrameworkOnSigterm() throws Exception {
+		project.setProperty("-runshutdownhook", "true;timeout=10000");
+		project.setProperty(Constants.RUNTRACE, "true");
+
+		Entry<String, Resource> export = project.export("bnd.executablejar", null);
+		assertThat(project.check()).isTrue();
+		assertThat(export).isNotNull();
+
+		File executable = new File(testDir, "shutdownhook.jar");
+		try (Jar jar = new Jar(".", export.getValue()
+			.openInputStream())) {
+			jar.write(executable);
+		}
+
+		File outputFile = new File(testDir, "shutdownhook.log");
+		Process process = new ProcessBuilder(project.getJavaExecutable("java"), "-jar", executable.getAbsolutePath())
+				.redirectErrorStream(true)
+				.redirectOutput(outputFile)
+				.start();
+		try {
+			assertThat(waitForOutput(outputFile, "Done null", 30000L)).isTrue();
+			process.destroy();
+			assertThat(process.waitFor(20000L, TimeUnit.MILLISECONDS)).isTrue();
+			String output = java.nio.file.Files.exists(outputFile.toPath())
+				? java.nio.file.Files.readString(outputFile.toPath())
+				: "";
+			assertThat(output).contains("Goodbye world");
+		} finally {
+			if (process.isAlive()) {
+				process.destroyForcibly();
+				process.waitFor(10000L, TimeUnit.MILLISECONDS);
+			}
 		}
 	}
 
@@ -1403,6 +1462,20 @@ public class AlsoLauncherTest {
 		}
 
 		return new String(bout.toByteArray(), StandardCharsets.UTF_8);
+	}
+
+	private boolean waitForOutput(File file, String text, long timeoutMs) throws Exception {
+		long deadline = System.currentTimeMillis() + timeoutMs;
+		while (System.currentTimeMillis() < deadline) {
+			if (file.isFile()) {
+				String output = java.nio.file.Files.readString(file.toPath());
+				if (output.contains(text)) {
+					return true;
+				}
+			}
+			Thread.sleep(100);
+		}
+		return false;
 	}
 
 	/**

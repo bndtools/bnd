@@ -128,6 +128,7 @@ public class Launcher implements ServiceListener, FrameworkListener {
 	private boolean							restart					= false;
 	private boolean							frameworkInited			= false;
 	private final List<ProcessLock>			storageLocks			= new ArrayList<>();
+	private Thread							shutdownHook;
 
 	private ServiceRegistration<?>			launcherServiceRegistraion;
 
@@ -587,6 +588,7 @@ public class Launcher implements ServiceListener, FrameworkListener {
 		List<Bundle> tobestarted = update(System.currentTimeMillis() + 100);
 
 		systemBundle.start();
+		registerShutdownHook();
 
 		trace("system bundle started ok");
 
@@ -1122,6 +1124,49 @@ public class Launcher implements ServiceListener, FrameworkListener {
 		wait.start();
 	}
 
+	private void registerShutdownHook() {
+		if (!parms.shutdownHook) {
+			return;
+		}
+		Thread hook = new Thread("launcher::stop framework") {
+			@Override
+			public void run() {
+				if (!active.getAndSet(false)) {
+					return;
+				}
+				trace("shutdown hook: stopping framework");
+				try {
+					systemBundle.stop();
+					FrameworkEvent event = systemBundle.waitForStop(parms.shutdownHookTimeout);
+					if (event.getType() == FrameworkEvent.WAIT_TIMEDOUT) {
+						error("shutdown hook: framework did not stop within %s ms", parms.shutdownHookTimeout);
+					}
+				} catch (Exception e) {
+					error("shutdown hook: failed to stop framework: %s", e);
+				} finally {
+					releaseStorageLocks();
+				}
+			}
+		};
+		Runtime.getRuntime()
+			.addShutdownHook(hook);
+		shutdownHook = hook;
+	}
+
+	private void unregisterShutdownHook() {
+		Thread hook = shutdownHook;
+		shutdownHook = null;
+		if (hook == null) {
+			return;
+		}
+		try {
+			Runtime.getRuntime()
+				.removeShutdownHook(hook);
+		} catch (IllegalStateException e) {
+			// the VM is already shutting down; the shutdown hook handles the stop
+		}
+	}
+
 	protected synchronized void restart() {
 		this.restart = true;
 		notifyAll();
@@ -1151,6 +1196,7 @@ public class Launcher implements ServiceListener, FrameworkListener {
 	}
 
 	private void deactivate() throws Exception {
+		unregisterShutdownHook();
 		if (active.getAndSet(false)) {
 			systemBundle.stop();
 			systemBundle.waitForStop(parms.timeout);
