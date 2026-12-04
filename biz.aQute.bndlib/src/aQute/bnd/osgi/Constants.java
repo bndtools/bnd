@@ -279,6 +279,8 @@ public interface Constants {
 	String		RUNREQUIRES									= "-runrequires";
 	String		RUNEE										= "-runee";
 	String		RUNKEEP										= "-runkeep";
+	String		RUNSHUTDOWNHOOK								= "-runshutdownhook";
+	String		RUNSHUTDOWNHOOK_TIMEOUT						= "timeout";
 	String		RUNPATH										= "-runpath";
 	String		RUNSTORAGE									= "-runstorage";
 	String		RUNBUILDS									= "-runbuilds";
@@ -352,7 +354,7 @@ public interface Constants {
 		TESTER, AUGMENT, REQUIRE_BND, GROUPID, STANDALONE, IGNORE_STANDALONE, RUNREPOS, INIT, MAVEN_RELEASE, BUILDREPO,
 		CONNECTION_SETTINGS, RUNPROVIDEDCAPABILITIES, WORKINGSET, RUNSTORAGE, REPRODUCIBLE, INCLUDEPACKAGE,
 		CDIANNOTATIONS, REMOTEWORKSPACE, MAVEN_DEPENDENCIES, BUILDERIGNORE, STALECHECK, MAVEN_SCOPE, RUNSTARTLEVEL,
-		RUNOPTIONS, NOCLASSFORNAME, NOPROXYINTERFACES, EXPORT_APIGUARDIAN, RESOLVE, DEFINE_CONTRACT, GENERATE,
+		RUNOPTIONS, RUNSHUTDOWNHOOK, NOCLASSFORNAME, NOPROXYINTERFACES, EXPORT_APIGUARDIAN, RESOLVE, DEFINE_CONTRACT, GENERATE,
 		RUNFRAMEWORKRESTART,
 		NOIMPORTJAVA, NOSUBSTITUTION, VERSIONDEFAULTS, LIBRARY, METAINF_SERVICES);
 
@@ -614,6 +616,8 @@ public interface Constants {
 	String		LAUNCH_RUNBUNDLES_ATTRS						= "launch.runbundles.attrs";
 	String		LAUNCH_ACTIVATORS							= "launch.activators";
 	String		LAUNCH_ACTIVATION_EAGER						= "launch.activation.eager";
+	String		LAUNCH_SHUTDOWN_HOOK						= "launch.shutdown.hook";
+	String		LAUNCH_SHUTDOWN_HOOK_TIMEOUT				= "launch.shutdown.hook.timeout";
 
 	/**
 	 * A list of headers that use merged properties
