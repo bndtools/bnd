@@ -116,13 +116,19 @@ public class BndHover extends DefaultTextHover implements ITextHoverExtension, I
 			sb.append(syntax.getExample());
 		}
 
-		String value = isInstruction(key) || MERGED_HEADERS.contains(key) ? properties.decorated(key)
-			.toString()
-			: properties.get(key);
-
+		String stem = BndEditModel.getStem(key);
+		String value;
+		if ((isInstruction(stem) || MERGED_HEADERS.contains(stem))
+			&& (key.equals(stem + "+") || key.equals(stem + "++"))) {
+			value = properties.mergeProperties(key);
+		} else if (isInstruction(key) || MERGED_HEADERS.contains(key)) {
+			value = properties.decorated(key)
+				.toString();
+		} else {
+			value = properties.get(key);
+		}
 
 		if (value != null && !value.isEmpty()) {
-			String stem = BndEditModel.getStem(key);
 			String formatted = BndEditModel.format(stem, value);
 			sb.append("\n")
 				.append(key)

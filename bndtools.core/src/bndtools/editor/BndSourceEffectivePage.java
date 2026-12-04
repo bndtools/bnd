@@ -4,19 +4,17 @@ import static aQute.bnd.help.Syntax.isInstruction;
 import static aQute.bnd.osgi.Constants.MERGED_HEADERS;
 import static bndtools.editor.completion.BndHover.lookupSyntax;
 import static bndtools.editor.completion.BndHover.syntaxHoverText;
-import static java.util.stream.Collectors.collectingAndThen;
-import static java.util.stream.Collectors.mapping;
-import static java.util.stream.Collectors.toCollection;
 
 import java.io.File;
 import java.net.URI;
 import java.util.ArrayList;
-import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.eclipse.core.commands.AbstractHandler;
@@ -408,49 +406,8 @@ public class BndSourceEffectivePage extends FormPage {
 			boolean showExpandedValues = showExpandedValuesButton.getSelection();
 			boolean showMerged = showMergedPropertiesButton.getSelection();
 
-			StringBuilder sb = new StringBuilder();
-			Processor properties = getProperties();
-			List<PropertyKey> propertyKeys = properties.getPropertyKeys(k -> true);
-			List<PropertyKey> visible = PropertyKey.findVisible(propertyKeys);
-
-			if (showMerged) {
-
-				Collection<String> stems = visible.stream()
-					.map(k -> {
-						String stem = BndEditModel.getStem(k.key());
-						if (isInstruction(stem) || MERGED_HEADERS.contains(stem)) {
-							return stem;
-						}
-						return k.key();
-					})
-					.collect(Collectors.toCollection(LinkedHashSet::new));
-
-				for (String stem : stems) {
-
-					String value = isInstruction(stem) || MERGED_HEADERS.contains(stem)
-						? properties.decorated(stem)
-							.toString()
-						: properties.get(stem);
-
-					sb.append(stem)
-						.append(": ")
-						.append(BndEditModel.format(stem, value))
-						.append("\n");
-				}
-
-			} else {
-
-				for (PropertyKey k : visible) {
-					Processor p = getProperties();
-					String value = showExpandedValues ? getExpandedValue(k, p) : k.getRawValue();
-					sb.append(k.key())
-						.append(": ")
-						.append(BndEditModel.format(k.key(), value))
-						.append("\n");
-				}
-			}
-
-			return sb.toString();
+			List<PropertyRow> rows = computeEffectiveRows(this::getProperties, showExpandedValues, showMerged);
+			return formatEffectiveSource(rows);
 		} catch (Exception e) {
 			throw Exceptions.duck(e);
 		}
@@ -656,15 +613,6 @@ public class BndSourceEffectivePage extends FormPage {
 		};
 	}
 
-	private String expandedOrRawValue(PropertyKey k, Processor p) {
-		boolean showExpandedValues = showExpandedValuesButton.getSelection();
-		return showExpandedValues ? getExpandedValue(k, p) : k.getRawValue();
-	}
-
-	private String getExpandedValue(PropertyKey k, Processor p) {
-		return p.getProperty(k.key());
-	}
-
 	private String relativizeProvenancePath(String path) {
 
 		if (path == null || path.isBlank()) {
@@ -687,79 +635,135 @@ public class BndSourceEffectivePage extends FormPage {
 	}
 
 	Object[] getTableData() {
-
 		try {
-			Processor p1 = getProperties();
-			List<PropertyKey> propertyKeys = p1.getPropertyKeys(k -> true);
-			List<PropertyKey> visible = PropertyKey.findVisible(propertyKeys);
-
+			boolean showExpandedValues = showExpandedValuesButton.getSelection();
 			boolean showMerged = showMergedPropertiesButton.getSelection();
-
-			if (showMerged) {
-
-				Collection<String> stems = visible.stream()
-					.map(k -> {
-						String stem = BndEditModel.getStem(k.key());
-						if (isInstruction(stem) || MERGED_HEADERS.contains(stem)) {
-							return stem;
-						}
-						return k.key();
-					})
-					.collect(Collectors.toCollection(LinkedHashSet::new));
-
-				Map<String, List<String>> stemProvenances = visible.stream()
-					.collect(Collectors.groupingBy(k -> {
-						String stem = BndEditModel.getStem(k.key());
-						if (isInstruction(stem) || MERGED_HEADERS.contains(stem)) {
-							return stem;
-						}
-						return k.key();
-					}, mapping(k -> {
-						String prov = k.getProvenance()
-							.orElse(null);
-						return prov;
-					}, //
-						// remove duplicates
-						collectingAndThen(toCollection(LinkedHashSet::new),
-							// convert back to List
-							ArrayList::new
-					))));
-
-				return stems.stream()
-					.map(stem -> {
-						Processor p = getProperties();
-
-						String value = isInstruction(stem) || MERGED_HEADERS.contains(stem)
-							? p.decorated(stem)
-								.toString()
-							: p.get(stem);
-
-						List<String> provList = stemProvenances.get(stem);
-
-						String tooltip = BndEditModel.format(stem, value);
-						return new PropertyRow(stem, value, provList, tooltip,
-							p.getErrors());
-					})
-					.toArray();
-
-			} else {
-
-				return visible.stream()
-					.map(k -> {
-						String provenance = k.getProvenance()
-							.orElse(null);
-						Processor p = getProperties();
-						String tooltip = BndEditModel.format(k.key(), expandedOrRawValue(k, p));
-						return new PropertyRow(k.key(), expandedOrRawValue(k, p), List.of(provenance), tooltip,
-							p.getErrors());
-					})
-					.toArray();
-			}
-
+			return computeEffectiveRows(this::getProperties, showExpandedValues, showMerged).toArray();
 		} catch (Exception e) {
 			throw Exceptions.duck(e);
 		}
+	}
 
+	static String mergedKey(String key) {
+		String stem = BndEditModel.getStem(key);
+		if (!isInstruction(stem) && !MERGED_HEADERS.contains(stem)) {
+			return key;
+		}
+		int dot = key.indexOf('.');
+		String head = dot < 0 ? key : key.substring(0, dot);
+		if (head.equals(stem) || head.equals(stem + "+") || head.equals(stem + "++")) {
+			return head;
+		}
+		return key;
+	}
+
+	public static boolean isDecoratorKey(String key) {
+		String stem = BndEditModel.getStem(key);
+		if (!isInstruction(stem) && !MERGED_HEADERS.contains(stem)) {
+			return false;
+		}
+		return key.equals(stem + "+") || key.equals(stem + "++");
+	}
+
+	static List<PropertyRow> computeEffectiveRows(Supplier<Processor> processorSupplier, boolean showExpandedValues,
+		boolean showMerged) {
+		boolean merged = showExpandedValues && showMerged;
+		Processor initial = processorSupplier.get();
+		List<PropertyKey> visible = PropertyKey.findVisible(initial.getPropertyKeys(k -> true));
+
+		if (!merged) {
+			return visible.stream()
+				.map(k -> {
+					String provenance = k.getProvenance()
+						.orElse(null);
+					Processor p = processorSupplier.get();
+					String value = showExpandedValues ? p.getProperty(k.key()) : k.getRawValue();
+					value = value == null ? "" : value;
+					String formatted = BndEditModel.format(k.key(), value);
+					String tooltip = formatted == null ? value : formatted;
+					List<String> provList = provenance != null ? List.of(provenance) : List.of();
+					return new PropertyRow(k.key(), value, provList, tooltip, p.getErrors());
+				})
+				.toList();
+		}
+
+		Map<String, List<PropertyKey>> groups = new LinkedHashMap<>();
+		for (PropertyKey property : visible) {
+			groups.computeIfAbsent(mergedKey(property.key()), ignored -> new ArrayList<>())
+				.add(property);
+		}
+
+		Map<String, List<PropertyKey>> decoratorsByBase = new LinkedHashMap<>();
+		for (Map.Entry<String, List<PropertyKey>> entry : groups.entrySet()) {
+			String key = entry.getKey();
+			if (isDecoratorKey(key)) {
+				String base = BndEditModel.getStem(key);
+				decoratorsByBase.computeIfAbsent(base, ignored -> new ArrayList<>())
+					.addAll(entry.getValue());
+			}
+		}
+
+		Map<String, List<PropertyKey>> effectiveGroups = new LinkedHashMap<>();
+		for (Map.Entry<String, List<PropertyKey>> entry : groups.entrySet()) {
+			String key = entry.getKey();
+			if (isDecoratorKey(key)) {
+				String base = BndEditModel.getStem(key);
+				if (!groups.containsKey(base) && !effectiveGroups.containsKey(base)
+					&& groups.containsKey(base + "++")) {
+					Processor probe = processorSupplier.get();
+					if (!probe.decorated(base)
+						.isEmpty()) {
+						effectiveGroups.put(base, new ArrayList<>(decoratorsByBase.get(base)));
+					}
+				}
+				effectiveGroups.put(key, entry.getValue());
+			} else {
+				List<PropertyKey> allProps = new ArrayList<>(entry.getValue());
+				if (decoratorsByBase.containsKey(key)) {
+					allProps.addAll(decoratorsByBase.get(key));
+				}
+				effectiveGroups.put(key, allProps);
+			}
+		}
+
+		List<PropertyRow> rows = new ArrayList<>(effectiveGroups.size());
+		for (Map.Entry<String, List<PropertyKey>> entry : effectiveGroups.entrySet()) {
+			String key = entry.getKey();
+			Processor p = processorSupplier.get();
+			String value;
+			if (isDecoratorKey(key)) {
+				value = p.mergeProperties(key);
+			} else if (isInstruction(key) || MERGED_HEADERS.contains(key)) {
+				value = p.decorated(key)
+					.toString();
+			} else {
+				value = p.get(key);
+			}
+			value = value == null ? "" : value;
+
+			List<String> provList = new ArrayList<>(entry.getValue()
+				.stream()
+				.map(k -> k.getProvenance()
+					.orElse(null))
+				.filter(prov -> prov != null)
+				.collect(Collectors.toCollection(LinkedHashSet::new)));
+
+			String formatted = BndEditModel.format(key, value);
+			String tooltip = formatted == null ? value : formatted;
+			rows.add(new PropertyRow(key, value, provList, tooltip, p.getErrors()));
+		}
+		return rows;
+	}
+
+	static String formatEffectiveSource(List<PropertyRow> rows) {
+		StringBuilder sb = new StringBuilder();
+		for (PropertyRow row : rows) {
+			sb.append(row.title())
+				.append(": ")
+				.append(row.tooltip())
+				.append("\n");
+		}
+		return sb.toString();
 	}
 
 	Processor getProperties() {
