@@ -1,9 +1,9 @@
 ---
 layout: bnd
-title: -runshutdownhook true | false
+title: -runshutdownhook TRUE | FALSE
 class: Project
 summary: |
-   Stop the framework from a JVM shutdown hook so Ctrl-C and SIGTERM can stop bundles cleanly
+   Stop framework from a JVM shutdown hook
 parent: Instruction Reference
 note: AUTO-GENERATED FILE - DO NOT EDIT. You can add manual content via same filename in ext folder. 
 ---
@@ -14,11 +14,12 @@ note: AUTO-GENERATED FILE - DO NOT EDIT. You can add manual content via same fil
 
 - Pattern: `true|false|TRUE|FALSE`
 
-## Syntax:
+### Directives 
 
-    timeout=30000
+- `timeout` Maximum time in milliseconds to wait for the framework to stop.
+  - Example: `timeout=30000`
 
-`timeout`  - Maximum time in milliseconds to wait for the framework to stop.
+  - Pattern: `\d+`
 
 <!-- Manual content from: ext/runshutdownhook.md --><br /><br />
 
