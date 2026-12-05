@@ -2,6 +2,7 @@ package bndtools.launch;
 
 import static aQute.bnd.build.ProjectLauncher.renderArguments;
 import static bndtools.launch.LaunchConstants.PLUGIN_ID;
+import static bndtools.launch.LaunchConstants.PROCESS_FACTORY_ID;
 import static org.eclipse.debug.internal.core.DebugCoreMessages.LaunchConfigurationDelegate_6;
 import static org.eclipse.debug.internal.core.DebugCoreMessages.LaunchConfigurationDelegate_7;
 
@@ -44,6 +45,7 @@ import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.IDebugEventSetListener;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfiguration;
+import org.eclipse.debug.core.ILaunchConfigurationWorkingCopy;
 import org.eclipse.debug.core.IStatusHandler;
 import org.eclipse.debug.core.model.IProcess;
 import org.eclipse.jdt.launching.IVMInstall;
@@ -84,6 +86,22 @@ public abstract class AbstractOSGiLaunchDelegate extends JavaLaunchDelegate {
 	protected abstract void initialiseBndLauncher(ILaunchConfiguration configuration, Project model) throws Exception;
 
 	protected abstract RunMode getRunMode();
+
+	/**
+	 * Use {@link BndRuntimeProcess} for the launched process and
+	 * {@link BndLaunch} for the launch, to terminate gracefully. The process
+	 * factory is looked up by Eclipse in the persisted launch configuration.
+	 */
+	@Override
+	public ILaunch getLaunch(ILaunchConfiguration configuration, String mode) throws CoreException {
+		if (!PROCESS_FACTORY_ID
+			.equals(configuration.getAttribute(DebugPlugin.ATTR_PROCESS_FACTORY_ID, (String) null))) {
+			ILaunchConfigurationWorkingCopy wc = configuration.getWorkingCopy();
+			wc.setAttribute(DebugPlugin.ATTR_PROCESS_FACTORY_ID, PROCESS_FACTORY_ID);
+			configuration = wc.doSave();
+		}
+		return new BndLaunch(configuration, mode);
+	}
 
 	@Override
 	public boolean preLaunchCheck(ILaunchConfiguration configuration, String mode, IProgressMonitor monitor)
