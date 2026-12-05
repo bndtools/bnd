@@ -507,6 +507,32 @@
 		</launchConfigurationType>
 	</extension>
 
+	<!-- Graceful termination of launched OSGi frameworks -->
+	<extension point="org.eclipse.debug.core.processFactories">
+		<processFactory
+			id="bndtools.launch.BndProcessFactory"
+			class="org.bndtools.facade.ExtensionFacade:org.eclipse.debug.core.IProcessFactory" />
+	</extension>
+
+	<!-- Terminate gracefully in debug mode, when a thread or debug target is selected -->
+	<extension point="org.eclipse.core.runtime.adapters">
+		<factory
+			adaptableType="org.eclipse.jdt.debug.core.IJavaDebugTarget"
+			class="org.bndtools.facade.ExtensionFacade:org.eclipse.core.runtime.IAdapterFactory:bndtools.launch.BndTerminateAdapterFactory">
+			<adapter type="org.eclipse.debug.core.commands.ITerminateHandler" />
+		</factory>
+		<factory
+			adaptableType="org.eclipse.jdt.debug.core.IJavaThread"
+			class="org.bndtools.facade.ExtensionFacade:org.eclipse.core.runtime.IAdapterFactory:bndtools.launch.BndTerminateAdapterFactory">
+			<adapter type="org.eclipse.debug.core.commands.ITerminateHandler" />
+		</factory>
+		<factory
+			adaptableType="org.eclipse.jdt.debug.core.IJavaStackFrame"
+			class="org.bndtools.facade.ExtensionFacade:org.eclipse.core.runtime.IAdapterFactory:bndtools.launch.BndTerminateAdapterFactory">
+			<adapter type="org.eclipse.debug.core.commands.ITerminateHandler" />
+		</factory>
+	</extension>
+
 	<!-- A status handler for "no available JVM matching EE" from the launch
 		infra -->
 	<extension point="org.eclipse.debug.core.statusHandlers">
