@@ -45,6 +45,8 @@ public class BndPreferences {
 	private static final String		PREF_VCS_IGNORES_CREATE			= "versionControlIgnoresCreate";
 	private static final String		PREF_VCS_IGNORES_PLUGINS		= "versionControlIgnoresPlugins";
 	private static final String		PREF_BUILDBEFORELAUNCH			= "buildBeforeLaunch";
+	private static final String		PREF_LAUNCH_SHUTDOWN_TIMEOUT	= "launchShutdownTimeoutSeconds";
+	private static final String		PREF_LAUNCH_SHUTDOWN_MONITOR	= "launchShutdownMonitorTimeoutMillis";
 	private static final String		PREF_ENABLE_TEMPLATE_REPO		= "enableTemplateRepo";
 	private static final String		PREF_TEMPLATE_REPO_URI_LIST		= "templateRepoUriList";
 	public static final String		PREF_WORKSPACE_TEMPLATE_INDEXES	= "workspaceTemplateIndexes";
@@ -63,6 +65,8 @@ public class BndPreferences {
 		// Defaults...
 		store.setDefault(PREF_WARN_EXISTING_LAUNCH, true);
 		store.setDefault(PREF_BUILDBEFORELAUNCH, true);
+		store.setDefault(PREF_LAUNCH_SHUTDOWN_TIMEOUT, 10);
+		store.setDefault(PREF_LAUNCH_SHUTDOWN_MONITOR, 2000);
 		store.setDefault(PREF_HEADLESS_BUILD_CREATE, true);
 		store.setDefault(PREF_HEADLESS_BUILD_PLUGINS, "");
 		store.setDefault(PREF_VCS_IGNORES_CREATE, true);
@@ -162,6 +166,30 @@ public class BndPreferences {
 
 	public boolean getWarnExistingLaunches() {
 		return store.getBoolean(PREF_WARN_EXISTING_LAUNCH);
+	}
+
+	/**
+	 * Seconds to wait for a launched framework to exit after asking it to shut
+	 * down, before the termination is forced.
+	 */
+	public int getLaunchShutdownTimeoutSeconds() {
+		return store.getInt(PREF_LAUNCH_SHUTDOWN_TIMEOUT);
+	}
+
+	public void setLaunchShutdownTimeoutSeconds(int seconds) {
+		store.setValue(PREF_LAUNCH_SHUTDOWN_TIMEOUT, seconds);
+	}
+
+	/**
+	 * Milliseconds to wait, after the launched process has exited, until
+	 * Eclipse has processed its termination (pending output was read).
+	 */
+	public int getLaunchShutdownMonitorTimeoutMillis() {
+		return store.getInt(PREF_LAUNCH_SHUTDOWN_MONITOR);
+	}
+
+	public void setLaunchShutdownMonitorTimeoutMillis(int millis) {
+		store.setValue(PREF_LAUNCH_SHUTDOWN_MONITOR, millis);
 	}
 
 	public void setEnableSubBundles(String enableSubs) {
