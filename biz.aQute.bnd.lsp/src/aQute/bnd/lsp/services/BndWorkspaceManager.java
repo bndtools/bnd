@@ -28,6 +28,7 @@ public class BndWorkspaceManager {
 	private static final Logger					logger		= LoggerFactory.getLogger(BndWorkspaceManager.class);
 
 	private final Map<File, Workspace>			workspaces	= new ConcurrentHashMap<>();
+	private final Map<File, StandaloneEntry>	standalone	= new ConcurrentHashMap<>();
 	private final Map<File, ReentrantLock>		locks		= new ConcurrentHashMap<>();
 	private final ExecutorService				executor	= Executors.newSingleThreadExecutor(r -> {
 																Thread t = new Thread(r, "bnd-lsp-workspace");
@@ -147,6 +148,15 @@ public class BndWorkspaceManager {
 				} catch (Exception e) {
 					logger.debug("Failed to create Run for {}", file, e);
 				}
+			} else {
+				Workspace standaloneWs = getStandaloneWorkspace(file);
+				if (standaloneWs != null) {
+					try {
+						return new Run(standaloneWs, file);
+					} catch (Exception e) {
+						logger.debug("Failed to create standalone Run for {}", file, e);
+					}
+				}
 			}
 		}
 
@@ -158,7 +168,7 @@ public class BndWorkspaceManager {
 	}
 
 	public List<RepositoryPlugin> getRepositories(File file) {
-		Workspace ws = getWorkspaceForFile(file);
+		Workspace ws = getWorkspaceOrStandalone(file);
 		if (ws == null)
 			return Collections.emptyList();
 
@@ -290,8 +300,55 @@ public class BndWorkspaceManager {
 		});
 	}
 
+	/**
+	 * Workspace of a {@code .bndrun} that is not inside a bnd workspace (or
+	 * that has {@code -standalone}). Cached per file and rebuilt when the file
+	 * changes; closed on {@link #shutdown()}.
+	 */
+	public Workspace getStandaloneWorkspace(File file) {
+		if (file == null || !file.isFile() || !file.getName()
+			.endsWith(".bndrun"))
+			return null;
+		File key = file.getAbsoluteFile();
+		long modified = file.lastModified();
+		StandaloneEntry entry = standalone.compute(key, (k, old) -> {
+			if (old != null && old.modified == modified)
+				return old;
+			if (old != null)
+				closeQuietly(old.workspace);
+			try {
+				return new StandaloneEntry(Run.createRun(null, key)
+					.getWorkspace(), modified);
+			} catch (Exception e) {
+				logger.debug("Failed to create standalone workspace for {}", key, e);
+				return null;
+			}
+		});
+		return entry == null ? null : entry.workspace;
+	}
+
+	/** The enclosing bnd workspace, otherwise the standalone one. */
+	public Workspace getWorkspaceOrStandalone(File file) {
+		Workspace ws = getWorkspaceForFile(file);
+		return ws != null ? ws : getStandaloneWorkspace(file);
+	}
+
+	private static void closeQuietly(Workspace ws) {
+		try {
+			ws.close();
+		} catch (Exception e) {
+			// ignore
+		}
+	}
+
+	private record StandaloneEntry(Workspace workspace, long modified) {}
+
 	public void shutdown() {
 		executor.shutdown();
+		for (StandaloneEntry entry : standalone.values()) {
+			closeQuietly(entry.workspace());
+		}
+		standalone.clear();
 		for (Workspace ws : workspaces.values()) {
 			try {
 				ws.close();

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.UUID;
 import java.util.jar.JarFile;
 
 import org.bndtools.api.ILogger;
@@ -74,14 +75,20 @@ import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.ui.IActionBars;
 import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IMemento;
+import org.eclipse.ui.IPartListener2;
+import org.eclipse.ui.IViewSite;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchActionConstants;
 import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchPartReference;
 import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.XMLMemento;
 import org.eclipse.ui.actions.ActionFactory;
@@ -208,6 +215,190 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 
 	private TreePath[]								lastExpandedPaths;
 
+	public static final String						ID							= "bndtools.repositoriesView";
+	private static final String						MEMENTO_BNDRUN				= "bndrun";
+	private static final String						MEMENTO_PINNED				= "pinned";
+
+	/** The standalone bndrun shown by this instance; null for the workspace. */
+	private volatile File							bndrun;
+	private volatile Workspace						standaloneWorkspace;
+	private boolean									pinned;
+	private Action									pinAction;
+	private Action									newViewAction;
+	private IPartListener2							editorListener;
+
+	/**
+	 * Show the repositories of a standalone bndrun in a pinned view instance.
+	 * An already open instance for the same file is reused.
+	 */
+	public static RepositoriesView open(IWorkbenchPage page, File bndrunFile) throws PartInitException {
+		String secondaryId = "bndrun" + Integer.toHexString(bndrunFile.getAbsolutePath()
+			.hashCode());
+		return show(page, secondaryId, bndrunFile);
+	}
+
+	private static RepositoriesView show(IWorkbenchPage page, String secondaryId, File bndrunFile)
+		throws PartInitException {
+		if (page.showView(ID, secondaryId, IWorkbenchPage.VIEW_ACTIVATE) instanceof RepositoriesView view) {
+			view.pinned = true;
+			view.showBndrun(bndrunFile);
+			return view;
+		}
+		return null;
+	}
+
+	@Override
+	public void init(IViewSite site, IMemento memento) throws PartInitException {
+		super.init(site, memento);
+		boolean primary = site.getSecondaryId() == null;
+		pinned = primary || memento == null || !"false".equals(memento.getString(MEMENTO_PINNED));
+		if (memento != null) {
+			String path = memento.getString(MEMENTO_BNDRUN);
+			if (path != null) {
+				File f = new File(path);
+				if (StandaloneBndrun.isBndrun(f)) {
+					bndrun = f;
+				}
+			}
+			if (primary && memento.getString(MEMENTO_PINNED) != null) {
+				pinned = Boolean.parseBoolean(memento.getString(MEMENTO_PINNED));
+			}
+		}
+	}
+
+	@Override
+	public void saveState(IMemento memento) {
+		super.saveState(memento);
+		File f = bndrun;
+		if (f != null) {
+			memento.putString(MEMENTO_BNDRUN, f.getAbsolutePath());
+		}
+		memento.putString(MEMENTO_PINNED, Boolean.toString(pinned));
+	}
+
+	private Workspace getViewWorkspace() {
+		Workspace ws = standaloneWorkspace;
+		return ws != null ? ws : (bndrun != null ? null : Central.getWorkspaceIfPresent());
+	}
+
+	private void updatePartName() {
+		File f = bndrun;
+		if (f == null) {
+			setPartName("Repositories");
+			setTitleToolTip("Repositories of the bnd workspace");
+		} else {
+			setPartName("Repositories: " + f.getName());
+			setTitleToolTip(f.getAbsolutePath());
+		}
+	}
+
+	/** Switch this instance to the repositories of a standalone bndrun. */
+	void showBndrun(File file) {
+		if (file != null && file.equals(bndrun) && standaloneWorkspace != null) {
+			return;
+		}
+		bndrun = file;
+		loadSource();
+	}
+
+	private void loadSource() {
+		final File file = bndrun;
+		updatePartName();
+		Job job = new Job("Loading repositories") {
+			@Override
+			protected IStatus run(IProgressMonitor monitor) {
+				Workspace old = standaloneWorkspace;
+				standaloneWorkspace = null;
+				if (old != null) {
+					old.close();
+				}
+				if (file != null) {
+					try {
+						standaloneWorkspace = StandaloneBndrun.open(file);
+					} catch (Exception e) {
+						logger.logError("Cannot load repositories of " + file, e);
+					}
+				}
+				Display.getDefault()
+					.asyncExec(() -> {
+						if (viewer == null || viewer.getControl()
+							.isDisposed()) {
+							return;
+						}
+						configureOfflineAction();
+						Central.setRepositories(viewer, RepositoriesView.this);
+					});
+				return Status.OK_STATUS;
+			}
+		};
+		job.setSystem(true);
+		job.schedule();
+	}
+
+	private void followEditor(IWorkbenchPartReference ref) {
+		if (pinned || !(ref.getPart(false) instanceof IEditorPart editor)) {
+			return;
+		}
+		File f = StandaloneBndrun.toFile(editor);
+		if (StandaloneBndrun.isStandalone(f)) {
+			showBndrun(f);
+		}
+	}
+
+	private void createSourceActions() {
+		pinAction = new Action("Pin Repositories View", IAction.AS_CHECK_BOX) {
+			@Override
+			public void run() {
+				pinned = isChecked();
+				setToolTipText(pinned ? "Unpin: follow the active standalone .bndrun editor"
+					: "Pin: keep the current repositories");
+			}
+		};
+		pinAction.setChecked(pinned);
+		pinAction.setToolTipText(pinned ? "Unpin: follow the active standalone .bndrun editor"
+			: "Pin: keep the current repositories");
+		pinAction.setImageDescriptor(Icons.desc("console.pin"));
+
+		newViewAction = new Action("New Repositories View") {
+			@Override
+			public void run() {
+				try {
+					show(getSite().getPage(), UUID.randomUUID()
+						.toString()
+						.substring(0, 8), bndrun);
+				} catch (PartInitException e) {
+					logger.logError("Cannot open repositories view", e);
+				}
+			}
+		};
+		newViewAction.setToolTipText("Open another Repositories view with the same repositories");
+		newViewAction.setImageDescriptor(Icons.desc("add"));
+
+		editorListener = new IPartListener2() {
+			@Override
+			public void partActivated(IWorkbenchPartReference ref) {
+				followEditor(ref);
+			}
+
+			@Override
+			public void partBroughtToTop(IWorkbenchPartReference ref) {
+				followEditor(ref);
+			}
+		};
+		getSite().getPage()
+			.addPartListener(editorListener);
+	}
+
+	private void refreshStandalone(Workspace ws) throws Exception {
+		boolean changed = false;
+		for (Refreshable rp : ws.getPlugins(Refreshable.class)) {
+			changed |= rp.refresh();
+		}
+		if (changed) {
+			Central.setRepositories(viewer, this);
+		}
+	}
+
 	@Override
 	public void createPartControl(final Composite parent) {
 		// CREATE CONTROLS
@@ -222,7 +413,7 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 		fill.marginWidth = 5;
 		defaultParent.setLayout(fill);
 
-		if (!Central.hasWorkspaceDirectory()) {
+		if (!Central.hasWorkspaceDirectory() && bndrun == null) {
 			FormText form = toolkit.createFormText(defaultParent, true);
 			form.setText("<form><p>No workspace configuration found. <a>Create a new Bnd workspace...</a></p></form>",
 				true, false);
@@ -618,6 +809,8 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 
 		// Toolbar
 		createActions();
+		createSourceActions();
+		updatePartName();
 		fillToolBar(getViewSite().getActionBars()
 			.getToolBarManager());
 
@@ -625,7 +818,10 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 
 		// synthenic call to "refresh" so that we can get the repositories to
 		// show up in the UI
-		new WorkspaceJob("Load repositories") {
+		if (bndrun != null) {
+			loadSource();
+		} else
+			new WorkspaceJob("Load repositories") {
 			@Override
 			public IStatus runInWorkspace(IProgressMonitor monitor) throws CoreException {
 				try {
@@ -646,7 +842,7 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 	}
 
 	private void configureOfflineAction() {
-		Workspace workspace = Central.getWorkspaceIfPresent();
+		Workspace workspace = getViewWorkspace();
 		if (workspace == null) {
 			offlineAction.setChecked(false);
 			offlineAction.setToolTipText("Go Offline");
@@ -656,7 +852,8 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 			return;
 		}
 
-		if (prefs.isWorkspaceOffline()) {
+		boolean offline = standaloneWorkspace != null ? standaloneWorkspace.isOffline() : prefs.isWorkspaceOffline();
+		if (offline) {
 			offlineAction.setChecked(true);
 			offlineAction.setToolTipText("Go Online");
 			offlineAction.setImageDescriptor(Icons.desc("disconnected"));
@@ -726,6 +923,15 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 			.getPartService()
 			.removePartListener(dndgaviPageListener);
 		Central.removeRepositoriesViewer(viewer);
+		if (editorListener != null) {
+			getSite().getPage()
+				.removePartListener(editorListener);
+		}
+		Workspace ws = standaloneWorkspace;
+		standaloneWorkspace = null;
+		if (ws != null) {
+			ws.close();
+		}
 		prefs.removePropertyChangeListener(workspaceOfflineListener);
 		super.dispose();
 	}
@@ -809,7 +1015,12 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 
 						try {
 							refreshAction.setEnabled(false);
-							Central.refreshPlugins();
+							Workspace standalone = standaloneWorkspace;
+							if (standalone != null) {
+								refreshStandalone(standalone);
+							} else {
+								Central.refreshPlugins();
+							}
 						} catch (Exception e) {
 							Throwable t = Exceptions.unrollCause(e, InvocationTargetException.class);
 
@@ -954,8 +1165,11 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 		offlineAction = new Action("Online/Offline Mode", IAction.AS_CHECK_BOX) {
 			@Override
 			public void run() {
-				Workspace workspace = Central.getWorkspaceIfPresent();
-				if (workspace != null) {
+				Workspace standalone = standaloneWorkspace;
+				if (standalone != null) {
+					standalone.setOffline(offlineAction.isChecked());
+					configureOfflineAction();
+				} else if (Central.getWorkspaceIfPresent() != null) {
 					prefs.setWorkspaceOffline(offlineAction.isChecked());
 				}
 			}
@@ -1062,6 +1276,9 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 		toolBar.add(addBundlesAction);
 		toolBar.add(new Separator());
 		toolBar.add(offlineAction);
+		toolBar.add(new Separator());
+		toolBar.add(newViewAction);
+		toolBar.add(pinAction);
 		toolBar.add(new Separator());
 		toolBar.add(HelpButtons.HELP_BTN_REPOSITORIES);
 		toolBar.add(new Separator());
@@ -1259,6 +1476,10 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 
 	@Override
 	public List<RepositoryPlugin> getRepositories() {
+		if (bndrun != null) {
+			Workspace ws = standaloneWorkspace;
+			return ws != null ? RepositoryUtils.listRepositories(ws, false) : Collections.emptyList();
+		}
 		return RepositoryUtils.listRepositories(false);
 	}
 
@@ -1345,7 +1566,7 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 	 * and, when present, the {@code name} attribute.
 	 */
 	private FileLine findPluginDefinition(RepositoryPlugin rp) {
-		Workspace ws = Central.getWorkspaceIfPresent();
+		Workspace ws = getViewWorkspace();
 		if (ws == null || rp == null) {
 			return null;
 		}
@@ -1430,7 +1651,7 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 
 	private void addCopyToClipboardSubMenueEntries(Actionable act, final RepositoryPlugin rp, HierarchicalMenu hmenu) {
 
-		final Registry registry = Central.getWorkspaceIfPresent();
+		final Registry registry = getViewWorkspace();
 		if (registry == null) {
 			return;
 		}
