@@ -12,7 +12,13 @@ plugins {
 	id("com.gradle.plugin-publish")
 	id("dev.hargrave.addmavendescriptor")
 	signing
+	jacoco
 }
+
+// JaCoCo test coverage is opt-in: -Pjacoco
+val jacocoEnabled = providers.gradleProperty("jacoco")
+	.map { it.isEmpty() || it.toBoolean() }
+	.getOrElse(false)
 
 interface Injected {
 	@get:Inject val fs: FileSystemOperations
@@ -291,6 +297,48 @@ tasks.test {
 
 tasks.named<Delete>("cleanTest") {
 	delete(testresourcesOutput)
+}
+
+jacoco {
+	toolVersion = "0.8.16"
+}
+
+// The plugins under test run in the Gradle daemons started by TestKit, so these need the agent too
+val testKitJacocoExec = layout.buildDirectory.file("jacoco/testkit.exec")
+val testKitDir = File(gradle.gradleUserHomeDir, "testkit-jacoco") // outside build so distributions are not downloaded again after clean
+
+tasks.test {
+	extensions.configure<JacocoTaskExtension> {
+		isEnabled = jacocoEnabled
+	}
+	if (jacocoEnabled) {
+		val execFile = testKitJacocoExec.get().asFile
+		val kitDir = testKitDir
+		val jacocoExtension = extensions.getByType<JacocoTaskExtension>()
+		doFirst {
+			kitDir.mkdirs()
+			execFile.delete()
+			// Reuse the agent of the test task, but write to a separate file
+			val agent = jacocoExtension.asJvmArg.replace('\\', '/').replace(Regex("destfile=[^,]*"), "destfile=" + execFile.invariantSeparatorsPath)
+			kitDir.resolve("gradle.properties").writeText("org.gradle.jvmargs=-Xmx1g $agent\n")
+			systemProperty("bnd.testkit.dir", kitDir.absolutePath)
+		}
+	}
+}
+
+tasks.jacocoTestReport {
+	enabled = jacocoEnabled
+	executionData(testKitJacocoExec)
+	reports {
+		xml.required = true
+		html.required = true
+	}
+}
+
+if (jacocoEnabled) {
+	tasks.test {
+		finalizedBy(tasks.jacocoTestReport)
+	}
 }
 
 tasks.withType<ValidatePlugins>().configureEach {

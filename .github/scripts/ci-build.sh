@@ -41,16 +41,22 @@ echo -e "#\n# gradle and maven versions\n#\n"
 ./mvnw --version
 
 echo -e "#\n# build bnd and bndtools\n#\n"
+# COVERAGE=true measures test coverage with JaCoCo in all builds
+COVERAGE_ARGS=""
+if [[ "${COVERAGE:-}" == "true" ]]; then
+    COVERAGE_ARGS="-Pjacoco"
+fi
 ./gradlew \
     --console=plain \
     --no-daemon \
     -Dmaven.repo.local=dist/m2 \
     -Dbnd.sonatype.release.description=${GITHUB_JOB}_${GITHUB_RUN_NUMBER} \
     --continue \
+    $COVERAGE_ARGS \
     build "$@"
 
 echo -e "#\n# build gradle plugins\n#\n"
-./gradlew --no-daemon -Dmaven.repo.local=dist/m2 --continue :gradle-plugins:build
+./gradlew --no-daemon -Dmaven.repo.local=dist/m2 --continue $COVERAGE_ARGS :gradle-plugins:build
 
 echo -e "#\n# build maven plugins\n#\n"
 ./mvnw \
@@ -58,4 +64,5 @@ echo -e "#\n# build maven plugins\n#\n"
     --batch-mode \
     --no-transfer-progress \
     $MAVEN_SIGNING_ARGS \
+    $COVERAGE_ARGS \
     install

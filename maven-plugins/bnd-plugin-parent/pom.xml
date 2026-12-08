@@ -518,6 +518,93 @@
 
 	<profiles>
 		<profile>
+			<!-- Test coverage: mvn -Pjacoco install. Report in target/site/jacoco of each plugin. -->
+			<id>jacoco</id>
+			<properties>
+				<jacoco.version>0.8.16</jacoco.version>
+				<jacoco.includes>aQute.*</jacoco.includes>
+			</properties>
+			<build>
+				<pluginManagement>
+					<plugins>
+						<plugin>
+							<groupId>org.apache.maven.plugins</groupId>
+							<artifactId>maven-invoker-plugin</artifactId>
+							<configuration>
+								<!-- jacoco.it.argLine is set by the prepare-agent-it execution, so it must not be resolved at model build time -->
+								<mavenOpts>${mavenOpts} ${jacoco.it.argLine}</mavenOpts>
+							</configuration>
+						</plugin>
+					</plugins>
+				</pluginManagement>
+				<plugins>
+					<plugin>
+						<groupId>org.jacoco</groupId>
+						<artifactId>jacoco-maven-plugin</artifactId>
+						<version>${jacoco.version}</version>
+						<executions>
+							<execution>
+								<!-- unit tests run by surefire, via the argLine property -->
+								<id>prepare-agent</id>
+								<goals>
+									<goal>prepare-agent</goal>
+								</goals>
+								<configuration>
+									<destFile>${project.build.directory}/jacoco/jacoco-ut.exec</destFile>
+									<includes>
+										<include>${jacoco.includes}</include>
+									</includes>
+								</configuration>
+							</execution>
+							<execution>
+								<!-- integration tests: the plugin runs in the Maven builds forked by the invoker plugin -->
+								<id>prepare-agent-it</id>
+								<goals>
+									<goal>prepare-agent</goal>
+								</goals>
+								<configuration>
+									<destFile>${project.build.directory}/jacoco/jacoco-it.exec</destFile>
+									<propertyName>jacoco.it.argLine</propertyName>
+									<includes>
+										<include>${jacoco.includes}</include>
+									</includes>
+								</configuration>
+							</execution>
+							<execution>
+								<id>merge</id>
+								<phase>verify</phase>
+								<goals>
+									<goal>merge</goal>
+								</goals>
+								<configuration>
+									<fileSets>
+										<fileSet>
+											<directory>${project.build.directory}/jacoco</directory>
+											<includes>
+												<include>jacoco-ut.exec</include>
+												<include>jacoco-it.exec</include>
+											</includes>
+										</fileSet>
+									</fileSets>
+									<destFile>${project.build.directory}/jacoco/jacoco.exec</destFile>
+								</configuration>
+							</execution>
+							<execution>
+								<id>report</id>
+								<phase>verify</phase>
+								<goals>
+									<goal>report</goal>
+								</goals>
+								<configuration>
+									<dataFile>${project.build.directory}/jacoco/jacoco.exec</dataFile>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+		<profile>
 			<id>maven-opts</id>
 			<activation>
 				<property>

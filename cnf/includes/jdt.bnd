@@ -1,4 +1,5 @@
--include: ${project}/.settings/org.eclipse.jdt.core.prefs
-javac.source 			= ${org.eclipse.jdt.core.compiler.source}
-javac.target 			= ${org.eclipse.jdt.core.compiler.codegen.targetPlatform}
-javac.compliance 		= ${org.eclipse.jdt.core.compiler.compliance}
+# Projects without committed .settings (e.g. biz.aQute.bnd.lsp) fall back to Java 17
+-include: -${project}/.settings/org.eclipse.jdt.core.prefs
+javac.source 			= ${def;org.eclipse.jdt.core.compiler.source;17}
+javac.target 			= ${def;org.eclipse.jdt.core.compiler.codegen.targetPlatform;17}
+javac.compliance 		= ${def;org.eclipse.jdt.core.compiler.compliance;17}

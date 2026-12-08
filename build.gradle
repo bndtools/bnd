@@ -29,9 +29,27 @@ if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_1_9)) {
 
 boolean isCI = Boolean.parseBoolean(System.getenv("CI"))
 
+/*
+ * Test coverage with JaCoCo is opt-in: -Pjacoco or -Pjacoco=true
+ */
+boolean jacocoEnabled = providers.gradleProperty("jacoco").map { it.isEmpty() || Boolean.parseBoolean(it) }.getOrElse(false)
+String jacocoVersion = "0.8.16"
+
 /* Configure the subprojects */
 subprojects {
 	if (pluginManager.hasPlugin("biz.aQute.bnd")) {
+		if (jacocoEnabled) {
+			apply plugin: "jacoco"
+			repositories {
+				mavenCentral()
+			}
+			jacoco {
+				toolVersion = jacocoVersion
+			}
+			tasks.named("test") {
+				finalizedBy(":jacocoAggregateReport")
+			}
+		}
 		group = bnd.get("-groupid")
 		version = bnd.get("base.version")
 		tasks.withType(JavaCompile).configureEach {
@@ -136,6 +154,37 @@ subprojects {
 				}
 			}
 
+		}
+	}
+}
+
+if (jacocoEnabled) {
+	apply plugin: "jacoco"
+	repositories {
+		mavenCentral()
+	}
+	jacoco {
+		toolVersion = jacocoVersion
+	}
+	var coverageProjects = subprojects.findAll { it.pluginManager.hasPlugin("jacoco") }
+	var coverageTests = coverageProjects.collect { it.tasks.named("test") }
+	tasks.register("jacocoAggregateReport", JacocoReport) {
+		description = "Generates an aggregated JaCoCo coverage report for all bnd workspace projects."
+		group = "verification"
+		mustRunAfter(coverageTests)
+		// Tests of one project cover classes of other projects, so merge all execution data
+		// Plain files instead of task outputs, so the report does not force all tests to run
+		executionData.from(files({
+			coverageTests.collect { it.get().jacoco.destinationFile }.findAll { it.exists() }
+		}))
+		sourceDirectories.from(files({ coverageProjects.collect { it.sourceSets.main.java.srcDirs } }))
+		classDirectories.from(files({ coverageProjects.collect { it.sourceSets.main.output.classesDirs.files } }))
+		reports {
+			xml.required = true
+			html.required = true
+			csv.required = false
+			xml.outputLocation = layout.projectDirectory.file("build/reports/jacoco/aggregate/jacoco.xml")
+			html.outputLocation = layout.projectDirectory.dir("build/reports/jacoco/aggregate/html")
 		}
 	}
 }

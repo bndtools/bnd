@@ -82,6 +82,8 @@ jobs:
         id: build
         run: |
           ${{ format(matrix.runner, './.github/scripts/ci-build.sh') }}
+        env:
+          COVERAGE: ${{ matrix.canonical && 'true' || 'false' }}
       - name: Configure settings.xml for Publish
         if: ${{ (github.event_name != 'pull_request') && ((github.ref == 'refs/heads/master') || (github.ref == 'refs/heads/next')) }}
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
@@ -176,6 +178,17 @@ jobs:
             maven/*/target/surefire-reports/TEST-*.xml
             gradle-plugins/*/build/test-results/*/TEST-*.xml
             gradle-plugins/build/reports/*
+
+      - name: Upload Coverage Report
+        if: ${{ always() && ((steps.build.outcome == 'success') || (steps.build.outcome == 'failure')) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Build_JDK${{ matrix.java }}_${{ matrix.os }}-coverage-report
+          path: |
+            build/reports/jacoco/aggregate/
+            gradle-plugins/biz.aQute.bnd.gradle/build/reports/jacoco/test/
+            maven-plugins/*/target/site/jacoco/
+          if-no-files-found: warn
 
   build-others:
     needs: [build-canonical]

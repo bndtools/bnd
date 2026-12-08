@@ -30,6 +30,11 @@ class TestHelper {
 
 	private static GradleRunner runner(String version) {
 		GradleRunner runner = GradleRunner.create()
+		String testKitDir = System.getProperty("bnd.testkit.dir")
+		if (testKitDir != null) {
+			// Gradle user home of the TestKit daemons, configured with the JaCoCo agent
+			runner = runner.withTestKitDir(new File(testKitDir))
+		}
 		if (System.getProperty("org.gradle.warning.mode") == "fail") {
 			// if "fail" we use the build gradle version
 			return runner
