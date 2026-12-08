@@ -252,7 +252,7 @@
 		<view category="bndtools.viewCategory"
 			class="bndtools.views.repository.RepositoriesView"
 			icon="icons/database.png" id="bndtools.repositoriesView"
-			name="Repositories" restorable="true">
+			name="Repositories" restorable="true" allowMultiple="true">
 		</view>
         <view category="bndtools.viewCategory"
 	        name="OpenAI"
@@ -279,6 +279,9 @@
 			name="Refresh Repositories" description="" />
 		<command id="bnd.wizard.generateIndex"
 			name="Generate OSGi Repo. Index" />
+		<command id="bndtools.commands.openRepositoriesForBndrun"
+			name="Show Repositories (standalone)"
+			description="Open a Repositories view for the selected or active .bndrun file" />
 		<command id="bndtools.commands.showBundleGraph"
 			name="Show Bundle Graph"
 			description="Open the Bundle Graph view for the selected .bndrun file or projects" />
@@ -309,6 +312,8 @@
 		</handler>
 		<handler commandId="bndtools.workspace.openMainConfig"
 			class="bndtools.OpenMainConfigHandler" />
+		<handler commandId="bndtools.commands.openRepositoriesForBndrun"
+			class="bndtools.views.repository.OpenRepositoriesForBndrunHandler" />
 		<handler commandId="bndtools.workspace.refreshRepos"
 			class="bndtools.RefreshReposHandler" />
 		<handler commandId="bnd.wizard.generateIndex"
@@ -385,9 +390,36 @@
 		</menuContribution>
 
 		<menuContribution
+			locationURI="popup:org.eclipse.ui.popup.any">
+			<command commandId="bndtools.commands.openRepositoriesForBndrun"
+				label="Show Repositories (standalone)">
+				<visibleWhen checkEnabled="false">
+					<with variable="selection">
+						<count value="1" />
+						<iterate operator="or">
+							<adapt type="org.eclipse.core.resources.IFile">
+								<test property="org.eclipse.core.resources.extension"
+									value="bndrun" />
+							</adapt>
+						</iterate>
+					</with>
+				</visibleWhen>
+			</command>
+		</menuContribution>
+
+		<menuContribution
 			locationURI="toolbar:org.eclipse.ui.main.toolbar?after=additions">
 			<toolbar id="bndtools.runEditor.toolbar">
 				<command commandId="bndtools.runEditor.resolve">
+					<visibleWhen>
+						<with variable="activeEditorId">
+							<equals value="bndtools.bndRunEditor" />
+						</with>
+					</visibleWhen>
+				</command>
+				<command commandId="bndtools.commands.openRepositoriesForBndrun"
+					icon="icons/database.png"
+					tooltip="Show Repositories of this .bndrun">
 					<visibleWhen>
 						<with variable="activeEditorId">
 							<equals value="bndtools.bndRunEditor" />

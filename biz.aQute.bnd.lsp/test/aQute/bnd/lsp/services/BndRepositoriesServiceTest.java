@@ -132,6 +132,32 @@ class BndRepositoriesServiceTest {
 	}
 
 	@Test
+	void listsRepositoriesOfStandaloneBndrun() throws Exception {
+		Path local = Files.createDirectories(temporary.resolve("repo"));
+		Path run = temporary.resolve("standalone.bndrun");
+		Files.writeString(run, "-standalone: true\n-plugin.local: aQute.lib.deployer.FileRepo;name=Local;location=\""
+			+ local.toString()
+				.replace('\\', '/')
+			+ "\"\n");
+		BndWorkspaceManager manager = new BndWorkspaceManager();
+		try {
+			var service = new BndRepositoriesService(manager);
+			List<Map<String, Object>> repos = field(
+				service.list(request(Map.of("workspace", run.toUri()
+					.toString()))),
+				"repositories");
+			assertThat(repos).extracting(r -> r.get("name"))
+				.contains("Local");
+			assertThat(repos).extracting(r -> r.get("kind"))
+				.doesNotContain(BndRepositoriesService.WORKSPACE_KIND);
+			assertThat(manager.getRepositories(run.toFile())).extracting(r -> r.getName())
+				.contains("Local");
+		} finally {
+			manager.shutdown();
+		}
+	}
+
+	@Test
 	void listsBrowsesAndPutsBundles() throws Exception {
 		String ws = workspace();
 		var service = new BndRepositoriesService(new BndWorkspaceManager());

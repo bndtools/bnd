@@ -74,7 +74,7 @@ public class RepositoryUtils {
 				for (RepositoryPlugin repo : repos) {
 					if (repo instanceof RegistryPlugin) {
 						RegistryPlugin registry = (RegistryPlugin) repo;
-						registry.setRegistry(bndWorkspace);
+						registry.setRegistry(localWorkspace);
 					}
 				}
 

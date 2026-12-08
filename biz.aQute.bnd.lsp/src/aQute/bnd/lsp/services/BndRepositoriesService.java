@@ -25,6 +25,7 @@ import org.osgi.service.repository.Repository;
 
 import aQute.bnd.build.Project;
 import aQute.bnd.build.Workspace;
+import aQute.bnd.build.WorkspaceLayout;
 import aQute.bnd.build.WorkspaceRepository;
 import aQute.bnd.osgi.Jar;
 import aQute.bnd.osgi.resource.CapReqBuilder;
@@ -407,16 +408,18 @@ public class BndRepositoriesService {
 	private Workspace workspace(JsonObject request) {
 		String uri = required(request, "workspace");
 		File file = BndWorkspaceManager.getFileFromUri(uri);
-		Workspace ws = file == null ? null : workspaceManager.getWorkspaceForFile(file);
+		Workspace ws = file == null ? null : workspaceManager.getWorkspaceOrStandalone(file);
 		if (ws == null) {
-			throw new IllegalArgumentException("Not a bnd workspace: " + uri);
+			throw new IllegalArgumentException("Not a bnd workspace or standalone .bndrun: " + uri);
 		}
 		return ws;
 	}
 
 	static List<RepositoryPlugin> repositories(Workspace ws) {
 		List<RepositoryPlugin> result = new ArrayList<>();
-		result.add(ws.getWorkspaceRepository());
+		if (ws.getLayout() != WorkspaceLayout.STANDALONE) {
+			result.add(ws.getWorkspaceRepository());
+		}
 		for (RepositoryPlugin repo : ws.getRepositories()) {
 			if (!(repo instanceof WorkspaceRepository)) {
 				result.add(repo);

@@ -155,7 +155,7 @@ The manager owns cached workspace lifetimes. It closes cached workspaces when th
 | --- | --- | --- |
 | Open document models and editor snapshots | `BndTextDocumentService` | From `didOpen` until `didClose` |
 | Pending diagnostic debounce tasks | `BndTextDocumentService` | Replaced on subsequent edit; cleared with scheduler shutdown |
-| Workspace objects and workspace locks | `BndWorkspaceManager` | Workspaces close when their configuration disappears or at shutdown; locks remain until shutdown |
+| Workspace objects and workspace locks | `BndWorkspaceManager` | Workspaces close when their configuration disappears or at shutdown; locks remain until shutdown; standalone `.bndrun` workspaces are rebuilt when the file changes and close at shutdown |
 | Prepared external launchers | `BndLaunchService` | From prepare until explicit dispose or server shutdown |
 | Pending automatic builds and the on/off switch | `BndAutoBuildService` | Pending changes until built or switched off; the switch until shutdown |
 | Template catalogs and preview plans | `BndWizardService` | Explicitly disposed, server shutdown, or 15-minute expiry |
@@ -172,7 +172,7 @@ The client invokes commands through LSP `workspace/executeCommand`. `BndLanguage
 | Resolution analysis | `BndResolutionService` | Extract OSGi requirements/capabilities from selected `.bnd` or JAR inputs and mark local matches |
 | Launch prepare/dispose | `BndLaunchService` | Prepare run or test launch configuration for the editor/debugger; retain resources until disposal |
 | Export (`bnd.export`) | `BndExportService` | Export a `.bndrun` or `bnd.bnd` with a bnd exporter, by default `bnd.executablejar`; `bnd.runbundles` writes a folder. Builds the exported bundles first unless `build` is false and writes to `<target>/export` of the owning project |
-| Repository browse and management | `BndRepositoriesService` | List repositories, bundles, versions, features, search, get/put, refresh, actions, download, and offline mode |
+| Repository browse and management | `BndRepositoriesService` | List repositories, bundles, versions, features, search, get/put, refresh, actions, download, and offline mode; the `workspace` argument may also be a standalone `.bndrun` (no workspace repository), whose workspace `BndWorkspaceManager` caches per file and closes at shutdown |
 | Template wizard | `BndWizardService` | List workspace templates or fragments, create directly after confirmation, or use the legacy preview/apply flow; dispose retained state |
 
 The command constants are centralized in [Constants.java](src/aQute/bnd/lsp/Constants.java). When adding a command, keep its constant, advertised ID, dispatch case, argument/result contract, and tests aligned. The dispatcher converts exceptions into an `{ "error": ... }` result for command callers; feature services may also return structured errors for expected outcomes.
