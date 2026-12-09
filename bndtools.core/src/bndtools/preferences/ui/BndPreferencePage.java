@@ -13,6 +13,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Group;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Spinner;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
@@ -29,6 +30,8 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 	private boolean					noCheckCnf			= false;
 	private boolean					warnExistingLaunch	= true;
 	private boolean					buildBeforeLaunch	= true;
+	private int						shutdownTimeoutSeconds;
+	private int						shutdownMonitorTimeoutMillis;
 	private boolean					editorOpenSourceTab	= false;
 	private boolean					workspaceIsOffline	= false;
 	private QuickFixVersioning		quickfixVersioning	= QuickFixVersioning.DEFAULT;
@@ -65,6 +68,17 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 		final Button btnBuildBeforeLaunch = new Button(grpLaunching, SWT.CHECK);
 		btnBuildBeforeLaunch.setText(Messages.BndPreferencePage_btnBuildBeforeLaunch);
 
+		Composite shutdownComposite = new Composite(grpLaunching, SWT.NONE);
+		shutdownComposite.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false));
+		shutdownComposite.setLayout(new GridLayout(2, false));
+
+		final Spinner spnShutdownTimeout = createSpinner(shutdownComposite,
+			Messages.BndPreferencePage_lblShutdownTimeout, Messages.BndPreferencePage_lblShutdownTimeout_tt, 1, 600,
+			1);
+		final Spinner spnShutdownMonitorTimeout = createSpinner(shutdownComposite,
+			Messages.BndPreferencePage_lblShutdownMonitorTimeout,
+			Messages.BndPreferencePage_lblShutdownMonitorTimeout_tt, 0, 60_000, 100);
+
 		// Source option
 		Group editorGroup = new Group(composite, SWT.NONE);
 		editorGroup.setText(Messages.BndPreferencePage_editorGroup);
@@ -85,6 +99,8 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 		// Load Data
 		btnWarnExistingLaunch.setSelection(warnExistingLaunch);
 		btnBuildBeforeLaunch.setSelection(buildBeforeLaunch);
+		spnShutdownTimeout.setSelection(shutdownTimeoutSeconds);
+		spnShutdownMonitorTimeout.setSelection(shutdownMonitorTimeoutMillis);
 		btnEditorOpenSourceTab.setSelection(editorOpenSourceTab);
 		btnOfflineWorkspace.setSelection(workspaceIsOffline);
 		// headless already done
@@ -104,6 +120,10 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 				buildBeforeLaunch = btnBuildBeforeLaunch.getSelection();
 			}
 		});
+
+		spnShutdownTimeout.addModifyListener(e -> shutdownTimeoutSeconds = spnShutdownTimeout.getSelection());
+		spnShutdownMonitorTimeout
+			.addModifyListener(e -> shutdownMonitorTimeoutMillis = spnShutdownMonitorTimeout.getSelection());
 
 		btnWarnExistingLaunch.addSelectionListener(new SelectionAdapter() {
 			@Override
@@ -172,11 +192,26 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 		return composite;
 	}
 
+	private static Spinner createSpinner(Composite parent, String label, String toolTip, int min, int max,
+		int increment) {
+		Label lbl = new Label(parent, SWT.NONE);
+		lbl.setText(label);
+		lbl.setToolTipText(toolTip);
+		Spinner spinner = new Spinner(parent, SWT.BORDER);
+		spinner.setMinimum(min);
+		spinner.setMaximum(max);
+		spinner.setIncrement(increment);
+		spinner.setToolTipText(toolTip);
+		return spinner;
+	}
+
 	@Override
 	public boolean performOk() {
 		prefs.setHideInitCnfWizard(noCheckCnf);
 		prefs.setWarnExistingLaunch(warnExistingLaunch);
 		prefs.setBuildBeforeLaunch(buildBeforeLaunch);
+		prefs.setLaunchShutdownTimeoutSeconds(shutdownTimeoutSeconds);
+		prefs.setLaunchShutdownMonitorTimeoutMillis(shutdownMonitorTimeoutMillis);
 		prefs.setEditorOpenSourceTab(editorOpenSourceTab);
 		prefs.setWorkspaceOffline(workspaceIsOffline);
 		prefs.setQuickFixVersioning(quickfixVersioning);
@@ -189,6 +224,8 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 		noCheckCnf = prefs.getHideInitCnfWizard();
 		warnExistingLaunch = prefs.getWarnExistingLaunches();
 		buildBeforeLaunch = prefs.getBuildBeforeLaunch();
+		shutdownTimeoutSeconds = prefs.getLaunchShutdownTimeoutSeconds();
+		shutdownMonitorTimeoutMillis = prefs.getLaunchShutdownMonitorTimeoutMillis();
 		editorOpenSourceTab = prefs.getEditorOpenSourceTab();
 		workspaceIsOffline = prefs.isWorkspaceOffline();
 		quickfixVersioning = prefs.getQuickFixVersioning();
