@@ -125,7 +125,8 @@ public class BaselineMojo extends AbstractMojo {
 			searchForBaseVersion(aetherRepos);
 			if (base.getVersion() != null && !base.getVersion()
 				.isEmpty()) {
-
+				
+				logger.info("The baseline version was found to be {}", base.getVersion());
 				ArtifactResult artifactResult = locateBaseJar(aetherRepos);
 				if ( !artifactResult.isMissing() ) {
 					baselineAction(artifact.getFile(), artifactResult.getArtifact()
@@ -134,7 +135,10 @@ public class BaselineMojo extends AbstractMojo {
 				}
 			}
 		} catch (RepositoryException re) {
-			// fall through
+			if (failOnMissing) {
+				throw new MojoExecutionException("An error occurred while calculating the baseline", re);
+			}
+			logger.warn("An error occurred while calculating the baseline", re);
 		} catch (Exception e) {
 			throw new MojoExecutionException("An error occurred while calculating the baseline", e);
 		}
@@ -200,7 +204,7 @@ public class BaselineMojo extends AbstractMojo {
 		logger.debug("Baselining against {}, fail on missing: {}", base, failOnMissing);
 	}
 
-	private void searchForBaseVersion(List<RemoteRepository> aetherRepos) throws VersionRangeResolutionException {
+	private void searchForBaseVersion(List<RemoteRepository> aetherRepos) throws VersionRangeResolutionException, RepositoryException {
 		logger.info("Determining the baseline version for {} using repositories {}", base, aetherRepos);
 
 		Artifact toFind = new DefaultArtifact(base.getGroupId(), base.getArtifactId(), base.getClassifier(),
@@ -211,6 +215,11 @@ public class BaselineMojo extends AbstractMojo {
 		VersionRangeResult versions = system.resolveVersionRange(session, request);
 
 		List<Version> found = versions.getVersions();
+		if (found.isEmpty()) {
+			RepositoryException repositoryException = new RepositoryException("No versions found for " + toFind);
+			versions.getExceptions().forEach(e -> repositoryException.addSuppressed(e));
+			throw repositoryException;
+		}
 		logger.debug("Found versions {}", found);
 
 		boolean onlyreleaseversions = releaseversions && (base.getVersion()
@@ -237,7 +246,6 @@ public class BaselineMojo extends AbstractMojo {
 			break;
 		}
 
-		logger.info("The baseline version was found to be {}", base.getVersion());
 	}
 
 	private ArtifactResult locateBaseJar(List<RemoteRepository> aetherRepos) throws ArtifactResolutionException {
