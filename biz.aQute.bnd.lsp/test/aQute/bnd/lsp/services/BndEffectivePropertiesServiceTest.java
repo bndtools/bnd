@@ -87,4 +87,62 @@ class BndEffectivePropertiesServiceTest {
 		});
 		assertThat(Files.readString(build)).isEqualTo("workspace.value: disk\n");
 	}
+
+	@Test
+	void displaysDecoratedInstructionsInMergedView() throws Exception {
+		Path target = temporary.resolve("launch.bndrun");
+		Files.writeString(target, "");
+		var service = new BndEffectivePropertiesService();
+
+		String decoratorOnly = """
+			-standalone: true
+			-runbundles+: \\
+			    demo;startlevel=11,\\
+			    *;startlevel=99
+			""";
+		var onlyResult = service.evaluate(target.toFile(), decoratorOnly, 1, true, true);
+		Map<String, String> onlyValues = onlyResult.rows().stream()
+			.collect(Collectors.toMap(BndEffectivePropertiesService.Row::key, BndEffectivePropertiesService.Row::value));
+		assertThat(onlyValues).containsEntry("-runbundles+", "demo;startlevel=11,*;startlevel=99")
+			.doesNotContainKey("-runbundles");
+
+		String combined = """
+			-standalone: true
+			-runbundles: demo;version=1.0, other;version=2.0
+			-runbundles+: demo;startlevel=11
+			-runbundles+.default: *;startlevel=99
+			-runbundles++: extra;startlevel=5
+			""";
+		var combinedResult = service.evaluate(target.toFile(), combined, 2, true, true);
+		Map<String, String> combinedValues = combinedResult.rows().stream()
+			.collect(Collectors.toMap(BndEffectivePropertiesService.Row::key, BndEffectivePropertiesService.Row::value));
+		assertThat(combinedValues)
+			.containsEntry("-runbundles",
+				"extra;startlevel=5,demo;version=\"1.0\";startlevel=11,other;version=\"2.0\";startlevel=99")
+			.containsEntry("-runbundles+", "demo;startlevel=11,*;startlevel=99")
+			.containsEntry("-runbundles++", "extra;startlevel=5")
+			.doesNotContainKey("-runbundles+.default");
+
+		String doublePlusLiteralOnly = """
+			-standalone: true
+			-runbundles++: extra;startlevel=5
+			""";
+		var literalResult = service.evaluate(target.toFile(), doublePlusLiteralOnly, 3, true, true);
+		Map<String, String> literalValues = literalResult.rows().stream()
+			.collect(Collectors.toMap(BndEffectivePropertiesService.Row::key, BndEffectivePropertiesService.Row::value));
+		assertThat(literalValues)
+			.containsEntry("-runbundles", "extra;startlevel=5")
+			.containsEntry("-runbundles++", "extra;startlevel=5");
+
+		String doublePlusGlobOnly = """
+			-standalone: true
+			-runbundles++: *;startlevel=99
+			""";
+		var globResult = service.evaluate(target.toFile(), doublePlusGlobOnly, 4, true, true);
+		Map<String, String> globValues = globResult.rows().stream()
+			.collect(Collectors.toMap(BndEffectivePropertiesService.Row::key, BndEffectivePropertiesService.Row::value));
+		assertThat(globValues)
+			.containsEntry("-runbundles++", "*;startlevel=99")
+			.doesNotContainKey("-runbundles");
+	}
 }
