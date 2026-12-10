@@ -41,7 +41,10 @@ public class Snapshot implements BundleActivator {
 
 	private static final Encoder		JSON_CODEC			= new JSONCodec().enc();
 	final AtomicBoolean					once				= new AtomicBoolean(false);
-	final Thread						snapshotThread		= new Thread(this::snapshot, "snapshot");
+	final Thread						snapshotThread		= new Thread(() -> {
+																if (!once.getAndSet(true))
+																	snapshot();
+															}, "snapshot");
 	final Map<String, SnapshotProvider>	providers			= new LinkedHashMap<>();
 
 	ServiceTracker<Object, Object>		tracker;
@@ -104,8 +107,13 @@ public class Snapshot implements BundleActivator {
 
 	@Override
 	public void stop(BundleContext context) throws Exception {
-		Runtime.getRuntime()
-			.removeShutdownHook(snapshotThread);
+		try {
+			Runtime.getRuntime()
+				.removeShutdownHook(snapshotThread);
+		} catch (IllegalStateException e) {
+			// JVM shutdown in progress (e.g. framework stopped via
+			// -runshutdownhook)
+		}
 		providers.values()
 			.forEach(IO::close);
 		tracker.close();
