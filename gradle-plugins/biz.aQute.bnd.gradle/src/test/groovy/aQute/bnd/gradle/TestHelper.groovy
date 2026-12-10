@@ -28,10 +28,15 @@ class TestHelper {
 		return runner(version)
 	}
 
-	private static GradleRunner runner(String version) {
+	// Gradle < 8.1 does not support Java agents in TestKit daemons together with the configuration cache
+	public static GradleRunner getGradleRunnerWithoutAgent() {
+		return runner(gradleVersion(), false)
+	}
+
+	private static GradleRunner runner(String version, boolean agent = true) {
 		GradleRunner runner = GradleRunner.create()
 		String testKitDir = System.getProperty("bnd.testkit.dir")
-		if (testKitDir != null) {
+		if (agent && testKitDir != null) {
 			// Gradle user home of the TestKit daemons, configured with the JaCoCo agent
 			runner = runner.withTestKitDir(new File(testKitDir))
 		}

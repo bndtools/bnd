@@ -280,7 +280,7 @@ class TestBundlePlugin extends Specification {
 		File testProjectBuildDir = new File(testProjectDir, "build").canonicalFile
 
 		when:
-		def result = TestHelper.getGradleRunner()
+		def result = TestHelper.getGradleRunnerWithoutAgent()
 				.withProjectDir(testProjectDir)
 				.withArguments("-Pbnd_version=${bnd_version}", "--parallel", "--stacktrace", "--debug", "--configuration-cache", "build")
 				.withPluginClasspath()
@@ -393,7 +393,7 @@ class TestBundlePlugin extends Specification {
 		testsuite.testcase[0].@classname == "doubler.impl.DoublerImplOSGiTest"
 
 		when:
-		result = TestHelper.getGradleRunner()
+		result = TestHelper.getGradleRunnerWithoutAgent()
 				.withProjectDir(testProjectDir)
 				.withArguments("-Pbnd_version=${bnd_version}", "--parallel", "--stacktrace", "--debug", "--configuration-cache", "build")
 				.withPluginClasspath()
@@ -416,7 +416,7 @@ class TestBundlePlugin extends Specification {
 		File bundleExtensionClasspath = new File(testProjectDir,"util/build/libs/util-1.7.8.jar")
 
 		when:
-		def result = TestHelper.getGradleRunner()
+		def result = TestHelper.getGradleRunnerWithoutAgent()
 				.withProjectDir(testProjectDir)
 				.withArguments("--parallel", "--stacktrace", "--debug", "--configuration-cache", "jarlibraryelements")
 				.withPluginClasspath()
