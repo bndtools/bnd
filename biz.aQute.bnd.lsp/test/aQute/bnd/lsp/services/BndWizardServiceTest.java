@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -20,6 +21,12 @@ import aQute.bnd.lsp.Constants;
 class BndWizardServiceTest {
     @TempDir
     Path temporary;
+
+    @BeforeEach
+    void realTemporary() throws Exception {
+        // avoid Windows 8.3 short names in the temp path
+        temporary = temporary.toRealPath();
+    }
 
     private JsonObject request(Map<String, Object> values) {
         return new Gson().toJsonTree(values).getAsJsonObject();

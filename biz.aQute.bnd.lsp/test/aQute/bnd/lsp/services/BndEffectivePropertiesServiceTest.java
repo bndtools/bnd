@@ -7,12 +7,19 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class BndEffectivePropertiesServiceTest {
 	@TempDir
 	Path temporary;
+
+	@BeforeEach
+	void realTemporary() throws Exception {
+		// avoid Windows 8.3 short names in the temp path
+		temporary = temporary.toRealPath();
+	}
 
 	@Test
 	void unsavedSnapshotReplacesDeletedPropertiesAndLoadsIncludes() throws Exception {
