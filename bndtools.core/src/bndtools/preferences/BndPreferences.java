@@ -45,6 +45,7 @@ public class BndPreferences {
 	private static final String		PREF_VCS_IGNORES_CREATE			= "versionControlIgnoresCreate";
 	private static final String		PREF_VCS_IGNORES_PLUGINS		= "versionControlIgnoresPlugins";
 	private static final String		PREF_BUILDBEFORELAUNCH			= "buildBeforeLaunch";
+	private static final String		PREF_LAUNCH_GRACEFUL_TERMINATE	= "launchGracefulTerminate";
 	private static final String		PREF_LAUNCH_SHUTDOWN_TIMEOUT	= "launchShutdownTimeoutSeconds";
 	private static final String		PREF_LAUNCH_SHUTDOWN_MONITOR	= "launchShutdownMonitorTimeoutMillis";
 	private static final String		PREF_ENABLE_TEMPLATE_REPO		= "enableTemplateRepo";
@@ -65,6 +66,7 @@ public class BndPreferences {
 		// Defaults...
 		store.setDefault(PREF_WARN_EXISTING_LAUNCH, true);
 		store.setDefault(PREF_BUILDBEFORELAUNCH, true);
+		store.setDefault(PREF_LAUNCH_GRACEFUL_TERMINATE, true);
 		store.setDefault(PREF_LAUNCH_SHUTDOWN_TIMEOUT, 10);
 		store.setDefault(PREF_LAUNCH_SHUTDOWN_MONITOR, 2000);
 		store.setDefault(PREF_HEADLESS_BUILD_CREATE, true);
@@ -166,6 +168,18 @@ public class BndPreferences {
 
 	public boolean getWarnExistingLaunches() {
 		return store.getBoolean(PREF_WARN_EXISTING_LAUNCH);
+	}
+
+	/**
+	 * Whether terminating a launch first asks the launched framework to shut
+	 * down gracefully. If {@code false}, the default Eclipse behavior is used.
+	 */
+	public boolean getLaunchGracefulTerminate() {
+		return store.getBoolean(PREF_LAUNCH_GRACEFUL_TERMINATE);
+	}
+
+	public void setLaunchGracefulTerminate(boolean gracefulTerminate) {
+		store.setValue(PREF_LAUNCH_GRACEFUL_TERMINATE, gracefulTerminate);
 	}
 
 	/**

@@ -30,6 +30,7 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 	private boolean					noCheckCnf			= false;
 	private boolean					warnExistingLaunch	= true;
 	private boolean					buildBeforeLaunch	= true;
+	private boolean					gracefulTerminate	= true;
 	private int						shutdownTimeoutSeconds;
 	private int						shutdownMonitorTimeoutMillis;
 	private boolean					editorOpenSourceTab	= false;
@@ -68,7 +69,11 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 		final Button btnBuildBeforeLaunch = new Button(grpLaunching, SWT.CHECK);
 		btnBuildBeforeLaunch.setText(Messages.BndPreferencePage_btnBuildBeforeLaunch);
 
-		Composite shutdownComposite = new Composite(grpLaunching, SWT.NONE);
+		final Button btnGracefulTerminate = new Button(grpLaunching, SWT.CHECK);
+		btnGracefulTerminate.setText(Messages.BndPreferencePage_btnGracefulTerminate);
+		btnGracefulTerminate.setToolTipText(Messages.BndPreferencePage_btnGracefulTerminate_tt);
+
+		final Composite shutdownComposite = new Composite(grpLaunching, SWT.NONE);
 		shutdownComposite.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false));
 		shutdownComposite.setLayout(new GridLayout(2, false));
 
@@ -99,6 +104,8 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 		// Load Data
 		btnWarnExistingLaunch.setSelection(warnExistingLaunch);
 		btnBuildBeforeLaunch.setSelection(buildBeforeLaunch);
+		btnGracefulTerminate.setSelection(gracefulTerminate);
+		shutdownComposite.setEnabled(gracefulTerminate);
 		spnShutdownTimeout.setSelection(shutdownTimeoutSeconds);
 		spnShutdownMonitorTimeout.setSelection(shutdownMonitorTimeoutMillis);
 		btnEditorOpenSourceTab.setSelection(editorOpenSourceTab);
@@ -118,6 +125,14 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 			@Override
 			public void widgetSelected(SelectionEvent e) {
 				buildBeforeLaunch = btnBuildBeforeLaunch.getSelection();
+			}
+		});
+
+		btnGracefulTerminate.addSelectionListener(new SelectionAdapter() {
+			@Override
+			public void widgetSelected(SelectionEvent e) {
+				gracefulTerminate = btnGracefulTerminate.getSelection();
+				shutdownComposite.setEnabled(gracefulTerminate);
 			}
 		});
 
@@ -210,6 +225,7 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 		prefs.setHideInitCnfWizard(noCheckCnf);
 		prefs.setWarnExistingLaunch(warnExistingLaunch);
 		prefs.setBuildBeforeLaunch(buildBeforeLaunch);
+		prefs.setLaunchGracefulTerminate(gracefulTerminate);
 		prefs.setLaunchShutdownTimeoutSeconds(shutdownTimeoutSeconds);
 		prefs.setLaunchShutdownMonitorTimeoutMillis(shutdownMonitorTimeoutMillis);
 		prefs.setEditorOpenSourceTab(editorOpenSourceTab);
@@ -224,6 +240,7 @@ public class BndPreferencePage extends PreferencePage implements IWorkbenchPrefe
 		noCheckCnf = prefs.getHideInitCnfWizard();
 		warnExistingLaunch = prefs.getWarnExistingLaunches();
 		buildBeforeLaunch = prefs.getBuildBeforeLaunch();
+		gracefulTerminate = prefs.getLaunchGracefulTerminate();
 		shutdownTimeoutSeconds = prefs.getLaunchShutdownTimeoutSeconds();
 		shutdownMonitorTimeoutMillis = prefs.getLaunchShutdownMonitorTimeoutMillis();
 		editorOpenSourceTab = prefs.getEditorOpenSourceTab();

@@ -91,9 +91,16 @@ public abstract class AbstractOSGiLaunchDelegate extends JavaLaunchDelegate {
 	 * Use {@link BndRuntimeProcess} for the launched process and
 	 * {@link BndLaunch} for the launch, to terminate gracefully. The process
 	 * factory is looked up by Eclipse in the persisted launch configuration.
+	 * <p>
+	 * If disabled in the preferences, leave everything to Eclipse. This is the
+	 * only place where this is decided, the other classes check for a
+	 * {@link BndLaunch}.
 	 */
 	@Override
 	public ILaunch getLaunch(ILaunchConfiguration configuration, String mode) throws CoreException {
+		if (!prefs.getLaunchGracefulTerminate()) {
+			return super.getLaunch(configuration, mode);
+		}
 		if (!PROCESS_FACTORY_ID
 			.equals(configuration.getAttribute(DebugPlugin.ATTR_PROCESS_FACTORY_ID, (String) null))) {
 			try {
