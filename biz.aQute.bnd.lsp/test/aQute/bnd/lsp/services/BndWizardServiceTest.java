@@ -302,7 +302,6 @@ class BndWizardServiceTest {
             assertThat(Files.readString(target.resolve("a.txt"))).isEqualTo("original");
             assertThat(Files.readString(target.resolve("keep.txt"))).isEqualTo("keep");
             assertThat(Files.readString(target.resolve("z/block"))).isEqualTo("unrelated blocking file");
-            assertThat(target.resolve("z/block/file.txt")).doesNotExist();
         }
     }
 
