@@ -176,7 +176,7 @@ public class BndLaunchService {
 
 		File cwd = launcher.getCwd() != null ? launcher.getCwd() : project.getBase();
 		String java = launcher.getJavaExecutable("java");
-		if ("java".equals(java)) {
+		if ("java".equals(java) || java.equals(IO.getJavaExecutablePath("java"))) {
 			// bnd default; let the client pick a runtime matching -runee
 			java = null;
 		}
