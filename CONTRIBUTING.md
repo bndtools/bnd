@@ -112,6 +112,17 @@ The only thing you need to build Bnd/Bndtools is Java.
   ```bash
   ./gradlew build -x test -x testOSGi
   ```
+- alternative measure test coverage with [JaCoCo](https://www.jacoco.org/jacoco/). Nothing is measured unless `-Pjacoco` is given:
+  - Bnd Workspace projects (including `biz.aQute.bnd.lsp`): the `test` tasks run with the JaCoCo agent and an aggregated HTML and XML report is written to `build/reports/jacoco/aggregate`. OSGi tests (`testOSGi`) are not measured.
+  - Bnd Gradle plugins: report in `gradle-plugins/biz.aQute.bnd.gradle/build/reports/jacoco/test`. The Gradle daemons started by the TestKit tests are measured too.
+  - Bnd Maven plugins: report of each plugin in `maven-plugins/<plugin>/target/site/jacoco`. Unit tests and the invoker integration tests are measured.
+
+  The canonical CI build (`COVERAGE=true` for `.github/scripts/ci-build.sh`) measures all of them and uploads the reports.
+  ```bash
+  ./gradlew build -Pjacoco
+  ./gradlew :gradle-plugins:build -Pjacoco
+  ./mvnw install -Pjacoco
+  ```
 **MIND: Above step is pre-requisite for following build of Bnd Maven and Gradle plugin.**
 - assembles and tests the Bnd Gradle plugins
   ```bash

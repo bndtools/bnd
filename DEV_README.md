@@ -230,6 +230,39 @@ The problem with mixing hard assertions is that, if it fails, none of the soft a
 
 Another way around this is to use `softly.wasSuccess()`, which returns `false` if the previous soft assertion failed. You can use this to conditionally execute the dependent assertions.
 
+## Test Coverage with JaCoCo
+
+Test coverage is measured with [JaCoCo](https://www.jacoco.org/jacoco/) (version `0.8.16`). Measuring is **opt-in** and slows the build down, so nothing is measured unless you pass `-Pjacoco` (`-Pjacoco=true` also works). Without it the builds behave as before.
+
+### What is measured
+
+| Part | Command | Report |
+| ---- | ------- | ------ |
+| Bnd Workspace projects (`biz.aQute.*`, `aQute.libg`, `bndtools.*`, `org.bndtools.*`, including `biz.aQute.bnd.lsp`) | `./gradlew build -Pjacoco` | `build/reports/jacoco/aggregate/html/index.html` and `jacoco.xml` |
+| Bnd Gradle plugins | `./gradlew :gradle-plugins:build -Pjacoco` | `gradle-plugins/biz.aQute.bnd.gradle/build/reports/jacoco/test/html/index.html` |
+| Bnd Maven plugins | `./mvnw install -Pjacoco` | `maven-plugins/<plugin>/target/site/jacoco/index.html` (one report per plugin) |
+
+Details per part:
+
+- **Workspace**: every project's `test` task runs with the JaCoCo agent and writes `<project>/generated/jacoco/test.exec`. The root task `jacocoAggregateReport` runs after the tests and merges all `test.exec` files into one report. Merging is needed because tests of one project cover classes of other projects (e.g. `biz.aQute.bndlib.tests` covers `biz.aQute.bndlib`). The report only contains projects whose tests were part of the run, so for a quick look run a few modules, e.g. `./gradlew :aQute.libg:test :biz.aQute.bnd.lsp:test -Pjacoco`. Run `./gradlew :jacocoAggregateReport -Pjacoco` to rebuild the report from existing data.
+- **Gradle plugins**: the plugin code runs in the Gradle daemons started by the TestKit tests, so these get the agent too (`build/jacoco/testkit.exec`, merged with `test.exec`). The TestKit directory is `~/.gradle/testkit-jacoco`; the first run downloads the Gradle distributions the tests use. To run `:gradle-plugins:test` locally, the workspace artifacts must be available in `dist/m2` (see [Running builds with local Bnd Gradle Plugins](#running-builds-with-local-bnd-gradle-plugins)); CI does this by building the workspace first.
+- **Maven plugins**: the `jacoco` profile in `maven-plugins/bnd-plugin-parent/pom.xml` measures the unit tests and the invoker integration tests (the plugin runs in forked Maven builds there). The data of both is merged in the `verify` phase.
+
+### What is not measured
+
+- OSGi tests (`testOSGi`) of the workspace, as they run in a launched framework without the agent.
+- Test classes, test projects (`*.tests`, `*.test`) and the ITs' sample projects. Only the code under test is reported (the Maven and Gradle plugin reports are restricted to `aQute.*` classes).
+
+### Continuous integration
+
+The canonical job in `.github/workflows/cibuild.yml` sets `COVERAGE=true`, which makes `.github/scripts/ci-build.sh` add `-Pjacoco` to all three builds. The reports are uploaded as the artifact `Build_JDK17_ubuntu-latest-coverage-report`. The other jobs do not measure coverage.
+
+To do the same locally:
+
+```bash
+COVERAGE=true ./.github/scripts/ci-build.sh
+```
+
 ## Temporary folders
 
 In tests you often need a temporary folder to put files for your testcases. To make working with temp folders easier (so you do not forget to delete the folder after your test), we have a `@InjectTemporaryDirectory` annotation which helps with that.
