@@ -1,7 +1,7 @@
 package org.bndtools.core.editors.actions;
 
+import static biz.aQute.resolve.analysis.BndRunAnalyzer.collectReferences;
 import static bndtools.central.RepositoryUtils.listRepositories;
-import static org.bndtools.core.editors.actions.BndRunAnalyzer.collectReferences;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -26,6 +26,7 @@ import aQute.bnd.build.Container;
 import aQute.bnd.build.Workspace;
 import aQute.bnd.service.RepositoryPlugin;
 import aQute.lib.strings.Strings;
+import biz.aQute.resolve.analysis.BndRunAnalyzer;
 import bndtools.central.Central;
 
 @Component

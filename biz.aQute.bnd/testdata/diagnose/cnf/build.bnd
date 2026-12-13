@@ -1,0 +1,2 @@
+# Reuses the repository of the 'workspace' test data
+-plugin: aQute.bnd.repository.osgi.OSGiRepository; name=Local; locations="${fileuri;${workspace}/../workspace/cnf/repo/index.xml}"
