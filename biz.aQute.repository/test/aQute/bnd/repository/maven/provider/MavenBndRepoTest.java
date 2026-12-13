@@ -47,6 +47,7 @@ import aQute.bnd.osgi.resource.ResourceUtils;
 import aQute.bnd.osgi.resource.ResourceUtils.IdentityCapability;
 import aQute.bnd.repository.maven.helpers.MavenRepoTestHelper;
 import aQute.bnd.repository.maven.pom.provider.PomRepositoryTest;
+import aQute.bnd.service.IdentifiedAction;
 import aQute.bnd.service.RepositoryPlugin.PutOptions;
 import aQute.bnd.service.RepositoryPlugin.PutResult;
 import aQute.bnd.service.maven.PomOptions;
@@ -1583,6 +1584,26 @@ public class MavenBndRepoTest {
 
 		File file2 = repo.get("commons-cli:commons-cli", new Version("1.2"), null);
 		assertNull(file2);
+	}
+
+	@Test
+	public void testRepoActionsHaveStableIdsWithoutClipboard() throws Exception {
+		config(null);
+
+		// no Clipboard plugin registered, like in the bnd CLI
+		Map<String, Runnable> actions = repo.actions();
+		assertThat(actions).isNotNull()
+			.doesNotContainKey("Update Revisions :: Dry run to clipboard - Update to higher MICRO revision");
+
+		assertThat(IdentifiedAction.idOf(actions.get("Create Trusted Checksums file")))
+			.isEqualTo(IdentifiedAction.TRUSTED_CHECKSUMS_CREATE);
+		assertThat(IdentifiedAction.idOf(actions.get("Update Revisions :: To higher MICRO revision")))
+			.isEqualTo("revisions.update.micro");
+		assertThat(IdentifiedAction.idOf(actions.get("Update Revisions :: To higher MINOR revision")))
+			.isEqualTo("revisions.update.minor");
+		assertThat(IdentifiedAction.idOf(actions.get("Update Revisions :: To higher MAJOR revision")))
+			.isEqualTo("revisions.update.major");
+		assertThat(IdentifiedAction.idOf(actions.get("Convert :: Text <--> pom.xml"))).isNull();
 	}
 
 }

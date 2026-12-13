@@ -19,6 +19,7 @@ import aQute.bnd.exceptions.Exceptions;
 import aQute.bnd.repository.maven.provider.MbrUpdater.MavenVersionResult;
 import aQute.bnd.repository.maven.provider.MbrUpdater.Scope;
 import aQute.bnd.repository.maven.util.RepoActionsUtil;
+import aQute.bnd.service.IdentifiedAction;
 import aQute.bnd.service.clipboard.Clipboard;
 import aQute.bnd.version.MavenVersion;
 import aQute.bnd.version.Version;
@@ -41,33 +42,47 @@ class RepoActions {
 		this.mbr = new MbrUpdater(repo);
 	}
 
+	/**
+	 * Stable id of the action updating all revisions to the highest MICRO
+	 * version
+	 */
+	static final String ACTION_UPDATE_REVISIONS_MICRO = "revisions.update.micro";
+	/**
+	 * Stable id of the action updating all revisions to the highest MINOR
+	 * version
+	 */
+	static final String ACTION_UPDATE_REVISIONS_MINOR = "revisions.update.minor";
+	/**
+	 * Stable id of the action updating all revisions to the highest MAJOR
+	 * version
+	 */
+	static final String ACTION_UPDATE_REVISIONS_MAJOR = "revisions.update.major";
+
 	Map<String, Runnable> getRepoActions(final Clipboard clipboard) throws Exception {
 		Map<String, Runnable> map = new LinkedHashMap<>();
 
-		map.put("Update Revisions :: To higher MICRO revision", () -> {
-			upgradeRevisions(micro);
-		});
-		map.put("Update Revisions :: To higher MINOR revision", () -> {
-			upgradeRevisions(minor);
-		});
-		map.put("Update Revisions :: To higher MAJOR revision", () -> {
-			upgradeRevisions(major);
-		});
+		map.put("Update Revisions :: To higher MICRO revision",
+			new IdentifiedAction(ACTION_UPDATE_REVISIONS_MICRO, () -> upgradeRevisions(micro)));
+		map.put("Update Revisions :: To higher MINOR revision",
+			new IdentifiedAction(ACTION_UPDATE_REVISIONS_MINOR, () -> upgradeRevisions(minor)));
+		map.put("Update Revisions :: To higher MAJOR revision",
+			new IdentifiedAction(ACTION_UPDATE_REVISIONS_MAJOR, () -> upgradeRevisions(major)));
 		map.put("Convert :: Text <--> pom.xml", () -> {
 			convertTextXmlRevisions();
 		});
-		map.put("Create Trusted Checksums file", () -> {
-			createTrustedChecksumsFile();
-		});
-		map.put("Update Revisions :: Dry run to clipboard - Update to higher MICRO revision", () -> {
-			clipboard.copy(preview(micro));
-		});
-		map.put("Update Revisions :: Dry run to clipboard - Update to higher MINOR revision", () -> {
-			clipboard.copy(preview(minor));
-		});
-		map.put("Update Revisions :: Dry run to clipboard - Update to higher MAJOR revision", () -> {
-			clipboard.copy(preview(major));
-		});
+		map.put("Create Trusted Checksums file",
+			new IdentifiedAction(IdentifiedAction.TRUSTED_CHECKSUMS_CREATE, this::createTrustedChecksumsFile));
+		if (clipboard != null) {
+			map.put("Update Revisions :: Dry run to clipboard - Update to higher MICRO revision", () -> {
+				clipboard.copy(preview(micro));
+			});
+			map.put("Update Revisions :: Dry run to clipboard - Update to higher MINOR revision", () -> {
+				clipboard.copy(preview(minor));
+			});
+			map.put("Update Revisions :: Dry run to clipboard - Update to higher MAJOR revision", () -> {
+				clipboard.copy(preview(major));
+			});
+		}
 
 		return map;
 	}

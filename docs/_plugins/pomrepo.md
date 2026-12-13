@@ -114,6 +114,8 @@ The repository view in the IDE will show detailed information when you hover the
 The Bnd Pom Repository supports trusted checksum verification to protect against tampered or corrupted artifacts.
 See the section in [MavenBndRepository - Trusted Checksum Verification](maven.html#trusted-checksum-verification) for more details.
 
+The trusted checksums file can be (re)generated with the "Generate Trusted Checksums File" action in Bndtools or with the [bnd CLI](/commands/action): `bnd action -f "<repo name>" trusted-checksums.create`. This requires `checksumFile` to be configured; otherwise an error is reported.
+
 ## Caveats
 
 * The repository does not use any Maven code to parse the POMs to keep the dependencies to bnd low. It attempts to strictly follow the rules prescribed for POMs concerning properties, inheritance, and ordering. However, there are a number of issues with this approach.
