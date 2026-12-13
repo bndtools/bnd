@@ -6,6 +6,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,6 +21,7 @@ import org.slf4j.LoggerFactory;
 import aQute.bnd.build.Project;
 import aQute.bnd.build.Run;
 import aQute.bnd.build.Workspace;
+import aQute.bnd.osgi.Constants;
 import aQute.bnd.osgi.Macro;
 import aQute.bnd.osgi.Processor;
 import aQute.bnd.service.RepositoryPlugin;
@@ -141,20 +143,22 @@ public class BndWorkspaceManager {
 
 		if (file.getName()
 			.endsWith(".bndrun")) {
-			Workspace ws = getWorkspaceForFile(file);
-			if (ws != null) {
-				try {
-					return Run.createRun(ws, file);
-				} catch (Exception e) {
-					logger.debug("Failed to create Run for {}", file, e);
-				}
-			} else {
+			if (isStandaloneBndrun(file)) {
 				Workspace standaloneWs = getStandaloneWorkspace(file);
 				if (standaloneWs != null) {
 					try {
 						return new Run(standaloneWs, file);
 					} catch (Exception e) {
 						logger.debug("Failed to create standalone Run for {}", file, e);
+					}
+				}
+			} else {
+				Workspace ws = getWorkspaceForFile(file);
+				if (ws != null) {
+					try {
+						return Run.createRun(ws, file);
+					} catch (Exception e) {
+						logger.debug("Failed to create Run for {}", file, e);
 					}
 				}
 			}
@@ -301,24 +305,50 @@ public class BndWorkspaceManager {
 	}
 
 	/**
+	 * Returns {@code true} when {@code file} is a {@code .bndrun} file that is
+	 * either outside any bnd workspace or declares {@code -standalone}
+	 * (directly or via {@code -include}).
+	 */
+	public boolean isStandaloneBndrun(File file) {
+		if (file == null || !file.isFile() || !file.getName()
+			.endsWith(".bndrun"))
+			return false;
+		if (findCnfDir(file) == null)
+			return true;
+		try (Processor processor = new Processor()) {
+			processor.setProperties(file);
+			return processor.getProperty(Constants.STANDALONE) != null;
+		} catch (Exception e) {
+			logger.debug("Failed to inspect .bndrun {}", file, e);
+			return false;
+		}
+	}
+
+	/**
 	 * Workspace of a {@code .bndrun} that is not inside a bnd workspace (or
-	 * that has {@code -standalone}). Cached per file and rebuilt when the file
-	 * changes; closed on {@link #shutdown()}.
+	 * that has {@code -standalone}, directly or via {@code -include}). Cached
+	 * per file and rebuilt when the file or any included file changes; closed
+	 * on {@link #shutdown()}.
 	 */
 	public Workspace getStandaloneWorkspace(File file) {
 		if (file == null || !file.isFile() || !file.getName()
 			.endsWith(".bndrun"))
 			return null;
 		File key = file.getAbsoluteFile();
-		long modified = file.lastModified();
 		StandaloneEntry entry = standalone.compute(key, (k, old) -> {
-			if (old != null && old.modified == modified)
+			if (old != null && old.isUpToDate())
 				return old;
 			if (old != null)
 				closeQuietly(old.workspace);
 			try {
-				return new StandaloneEntry(Run.createRun(null, key)
-					.getWorkspace(), modified);
+				Run run = Run.createRun(null, key);
+				Map<File, Long> timestamps = new LinkedHashMap<>();
+				timestamps.put(key, key.lastModified());
+				for (File included : run.getIncluded()) {
+					File abs = included.getAbsoluteFile();
+					timestamps.put(abs, abs.lastModified());
+				}
+				return new StandaloneEntry(run.getWorkspace(), timestamps);
 			} catch (Exception e) {
 				logger.debug("Failed to create standalone workspace for {}", key, e);
 				return null;
@@ -327,10 +357,15 @@ public class BndWorkspaceManager {
 		return entry == null ? null : entry.workspace;
 	}
 
-	/** The enclosing bnd workspace, otherwise the standalone one. */
+	/**
+	 * The standalone workspace for a standalone {@code .bndrun} (even inside a
+	 * bnd workspace), otherwise the enclosing bnd workspace.
+	 */
 	public Workspace getWorkspaceOrStandalone(File file) {
-		Workspace ws = getWorkspaceForFile(file);
-		return ws != null ? ws : getStandaloneWorkspace(file);
+		if (isStandaloneBndrun(file)) {
+			return getStandaloneWorkspace(file);
+		}
+		return getWorkspaceForFile(file);
 	}
 
 	private static void closeQuietly(Workspace ws) {
@@ -341,7 +376,17 @@ public class BndWorkspaceManager {
 		}
 	}
 
-	private record StandaloneEntry(Workspace workspace, long modified) {}
+	private record StandaloneEntry(Workspace workspace, Map<File, Long> timestamps) {
+		boolean isUpToDate() {
+			for (Map.Entry<File, Long> entry : timestamps.entrySet()) {
+				File f = entry.getKey();
+				if (!f.isFile() || f.lastModified() != entry.getValue()) {
+					return false;
+				}
+			}
+			return true;
+		}
+	}
 
 	public void shutdown() {
 		executor.shutdown();

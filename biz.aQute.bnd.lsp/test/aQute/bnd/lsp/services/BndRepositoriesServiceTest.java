@@ -329,6 +329,63 @@ class BndRepositoriesServiceTest {
 	}
 
 	@Test
+	void listsRepositoriesForStandaloneBndrunInsideWorkspaceWithTransitiveIncludes() throws Exception {
+		workspace();
+		Path repoDir = temporary.resolve("standalone-repo");
+		Files.createDirectories(repoDir);
+		Path sharedDir = temporary.resolve("pkg/shared");
+		Path appDir = temporary.resolve("pkg/java");
+		Files.createDirectories(sharedDir);
+		Files.createDirectories(appDir);
+
+		Path index = sharedDir.resolve("index.xml");
+		new XMLResourceGenerator().save(index.toFile());
+
+		Path shared = sharedDir.resolve("shared.bndrun");
+		Files.writeString(shared,
+			"-standalone: ${.}/index.xml;name=SharedIndex\n"
+				+ "-plugin.extra: aQute.lib.deployer.FileRepo;name=StandaloneExtra;location=\""
+				+ repoDir.toString().replace("\\", "/") + "\"\n");
+		Path common = appDir.resolve("common.bndrun");
+		Files.writeString(common, "-include: ~${.}/../shared/shared.bndrun\n");
+		Path app = appDir.resolve("app.macosx.bndrun");
+		Files.writeString(app, "-include: ${.}/common.bndrun\n");
+		Path regular = appDir.resolve("regular.bndrun");
+		Files.writeString(regular, "-runfw: org.eclipse.osgi\n");
+
+		BndWorkspaceManager manager = new BndWorkspaceManager();
+		try {
+			var service = new BndRepositoriesService(manager);
+			List<Map<String, Object>> standaloneRepos = field(
+				service.list(request(Map.of("workspace", app.toUri().toString()))), "repositories");
+			assertThat(standaloneRepos).extracting(r -> r.get("name"))
+				.contains("SharedIndex", "StandaloneExtra")
+				.doesNotContain("Local");
+			assertThat(standaloneRepos).noneSatisfy(r -> assertThat(r.get("kind")).isEqualTo("workspace"));
+
+			// Regular .bndrun in the same workspace still uses the enclosing workspace
+			List<Map<String, Object>> regularRepos = field(
+				service.list(request(Map.of("workspace", regular.toUri().toString()))), "repositories");
+			assertThat(regularRepos).anySatisfy(r -> assertThat(r.get("kind")).isEqualTo("workspace"));
+			assertThat(regularRepos).anySatisfy(r -> assertThat(r.get("name")).isEqualTo("Local"));
+
+			// Updating an included file invalidates the cached standalone workspace
+			long previousModified = shared.toFile().lastModified();
+			Files.writeString(shared,
+				"-standalone: ${.}/index.xml;name=RenamedIndex\n");
+			shared.toFile().setLastModified(previousModified + 2000L);
+
+			List<Map<String, Object>> reloadedRepos = field(
+				service.list(request(Map.of("workspace", app.toUri().toString()))), "repositories");
+			assertThat(reloadedRepos).extracting(r -> r.get("name"))
+				.contains("RenamedIndex")
+				.doesNotContain("SharedIndex", "StandaloneExtra");
+		} finally {
+			manager.shutdown();
+		}
+	}
+
+	@Test
 	void findActionByLabelOrStableId() {
 		Runnable plain = () -> {};
 		Runnable identified = new IdentifiedAction(IdentifiedAction.TRUSTED_CHECKSUMS_CREATE, () -> {});
