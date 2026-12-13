@@ -110,6 +110,7 @@ import aQute.bnd.print.JarPrinter;
 import aQute.bnd.repository.maven.provider.NexusCommand;
 import aQute.bnd.result.Result;
 import aQute.bnd.service.Actionable;
+import aQute.bnd.service.IdentifiedAction;
 import aQute.bnd.service.RepositoryPlugin;
 import aQute.bnd.service.action.Action;
 import aQute.bnd.service.repository.InfoRepository;
@@ -3271,60 +3272,125 @@ public class bnd extends Processor {
 
 	/**
 	 * List actions of the repositories if they implement Actionable and allow
-	 * them to be executed
+	 * them to be executed. Actions can be addressed by their (display) label or
+	 * by their stable id if they are an {@link IdentifiedAction}.
 	 */
 
-	@Description("Execute an action on a repo, or if no name is give, list the actions")
+	@Description("Execute an action on a repo, or if no name is give, list the actions. An action can be addressed by its label or by its stable id (e.g. trusted-checksums.create). Works in a project directory or, if not in a project, in a workspace directory.")
+	@Arguments(arg = "[action...]")
 	interface ActionOptions extends projectOptions {
+		@Description("Only use the actionables (e.g. repositories) whose title matches this glob")
 		Glob filter();
 
+		@Description("Show the tooltip of each actionable when listing")
 		boolean tooltip();
 	}
 
-	@Description("Execute an action on a repo, or if no name is give, list the actions")
+	@Description("Execute an action on a repo, or if no name is give, list the actions. An action can be addressed by its label or by its stable id (e.g. trusted-checksums.create). Works in a project directory or, if not in a project, in a workspace directory.")
 	public void _action(ActionOptions opts) throws Exception {
-		Project project = getProject(opts.project());
-		if (project == null) {
-			error("Not in a project directory");
-			return;
+		Processor processor = getProject(opts.project());
+		if (processor == null) {
+			if (opts.project() != null) {
+				return; // getProject already reported the error
+			}
+			processor = getWorkspace((File) null);
+			if (processor == null) {
+				error("Not in a project or workspace directory");
+				return;
+			}
 		}
 
 		Glob filter = opts.filter();
 		if (filter == null)
 			filter = new Glob("*");
-		List<Actionable> actionables = project.getPlugins(Actionable.class);
+
+		List<Actionable> actionables = processor.getPlugins(Actionable.class);
 		if (actionables.isEmpty()) {
-			error("No actionables in [%s]", project.getPlugins(Object.class));
+			error("No actionables in [%s]", processor.getPlugins(Object.class));
 			return;
 		}
+
+		List<String> arguments = opts._arguments();
+		Set<String> matched = new HashSet<>();
 		for (Actionable o : actionables) {
-			if (filter.matcher(o.title())
+			String title = actionableTitle(o);
+			if (!filter.matcher(title)
 				.matches()) {
-				logger.debug("actionable {} - {}", o, o.title());
-				Map<String, Runnable> map = o.actions();
-				if (map != null) {
-					if (opts._arguments()
-						.isEmpty()) {
-						out.printf("# %s%n", o.title());
-						if (opts.tooltip() && o.tooltip() != null) {
-							out.printf("%s%n", o.tooltip());
-						}
-						out.printf("## actions%n");
-						for (String entry : map.keySet()) {
-							out.printf("  %s%n", entry);
-						}
+				continue;
+			}
+			logger.debug("actionable {} - {}", o, title);
+			Map<String, Runnable> map = o.actions();
+			if (map == null) {
+				continue;
+			}
+			if (arguments.isEmpty()) {
+				out.printf("# %s%n", title);
+				if (opts.tooltip() && o.tooltip() != null) {
+					out.printf("%s%n", o.tooltip());
+				}
+				out.printf("## actions%n");
+				for (Map.Entry<String, Runnable> entry : map.entrySet()) {
+					String id = IdentifiedAction.idOf(entry.getValue());
+					if (id != null) {
+						out.printf("  %s [%s]%n", entry.getKey(), id);
 					} else {
-						for (String entry : opts._arguments()) {
-							Runnable r = map.get(entry);
-							if (r != null) {
-								r.run();
-							}
-						}
+						out.printf("  %s%n", entry.getKey());
+					}
+				}
+			} else {
+				for (String name : arguments) {
+					Runnable r = findAction(map, name);
+					if (r == null) {
+						continue;
+					}
+					matched.add(name);
+					logger.debug("running action {} on {}", name, title);
+					try {
+						r.run();
+					} catch (Exception e) {
+						logger.debug("action {} on {} failed", name, title, e);
+						error("Action '%s' on %s failed: %s", name, title, Exceptions.causes(e));
 					}
 				}
 			}
 		}
-		getInfo(project);
+
+		for (String name : arguments) {
+			if (!matched.contains(name)) {
+				error("No action '%s' found (filter %s). Run 'bnd action' without arguments to list the actions",
+					name, filter);
+			}
+		}
+		getInfo(processor);
+	}
+
+	/**
+	 * The title of an actionable. Repositories may return {@code null} as
+	 * title for themselves, then their name is used.
+	 */
+	static String actionableTitle(Actionable o) throws Exception {
+		String title = o.title();
+		if (title == null && o instanceof RepositoryPlugin repo) {
+			title = repo.getName();
+		}
+		return String.valueOf(title);
+	}
+
+	/**
+	 * Find an action by its exact label first and then by the id of an
+	 * {@link IdentifiedAction}.
+	 */
+	static Runnable findAction(Map<String, Runnable> actions, String name) {
+		Runnable r = actions.get(name);
+		if (r != null) {
+			return r;
+		}
+		for (Runnable action : actions.values()) {
+			if (name.equals(IdentifiedAction.idOf(action))) {
+				return action;
+			}
+		}
+		return null;
 	}
 
 	/**

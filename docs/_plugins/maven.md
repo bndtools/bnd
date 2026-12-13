@@ -281,6 +281,15 @@ The `checksumRecord` configuration option enables automatic generation of the tr
 
 Additionally the Bndtools Eclipse Plugin provides a context menu action on the repository to generate the checksum file automatically. Right-click the repository entry and choose "Create Trusted Checksums file". This computes a `sha1` checksum for every artifact currently in the index and writes the result to the default sidecar location (`<index>.checksums`).
 
+### Generating checksums file from the command line
+
+Without Eclipse, e.g. in CI or Gradle-only builds, the same action can be run with the [bnd CLI](/commands/action) in the workspace directory using the stable action id `trusted-checksums.create`:
+
+	bnd action trusted-checksums.create
+	bnd action -f "<repo name>" trusted-checksums.create
+
+The first form regenerates the trusted checksums file of all repositories supporting it, the second form only of the repository with the given name.
+
 After generating the file, review it and commit it to version control alongside your index file. This ensures that everyone on your team (and CI) uses the same trusted checksums.
 
 ### Checksum Policy

@@ -10,6 +10,7 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -34,6 +35,7 @@ import aQute.bnd.osgi.Jar;
 import aQute.bnd.osgi.repository.XMLResourceGenerator;
 import aQute.bnd.osgi.resource.CapReqBuilder;
 import aQute.bnd.osgi.resource.ResourceBuilder;
+import aQute.bnd.service.IdentifiedAction;
 import aQute.lib.io.IO;
 import aQute.lib.xml.XML;
 import aQute.p2.provider.Feature;
@@ -324,5 +326,19 @@ class BndRepositoriesServiceTest {
 			server.shutdown()
 				.get();
 		}
+	}
+
+	@Test
+	void findActionByLabelOrStableId() {
+		Runnable plain = () -> {};
+		Runnable identified = new IdentifiedAction(IdentifiedAction.TRUSTED_CHECKSUMS_CREATE, () -> {});
+		Map<String, Runnable> actions = new LinkedHashMap<>();
+		actions.put("Plain", plain);
+		actions.put("Create Trusted Checksums file", identified);
+
+		assertThat(BndRepositoriesService.findAction(actions, "Plain")).isSameAs(plain);
+		assertThat(BndRepositoriesService.findAction(actions, "Create Trusted Checksums file")).isSameAs(identified);
+		assertThat(BndRepositoriesService.findAction(actions, "trusted-checksums.create")).isSameAs(identified);
+		assertThat(BndRepositoriesService.findAction(actions, "unknown")).isNull();
 	}
 }

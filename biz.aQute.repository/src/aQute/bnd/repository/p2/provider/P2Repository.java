@@ -266,12 +266,13 @@ public class P2Repository extends BaseRepository
 	@Override
 	public Map<String, Runnable> actions(Object... target) throws Exception {
 		if (target.length == 0) {
-			if (p2Index.indexFile.isFile()) {
+			P2Indexer index = getP2Index();
+			if (index.indexFile.isFile()) {
 				Map<String, Runnable> menu = new LinkedHashMap<>();
-				menu.put("Refresh from " + p2Index.url, () -> {
+				menu.put("Refresh from " + index.url, () -> {
 					try {
 						// may wait for another process, so outside the workspace lock
-						p2Index.reread();
+						index.reread();
 						workspace.writeLocked(() -> {
 							workspace.refresh();
 							return null;
@@ -289,11 +290,12 @@ public class P2Repository extends BaseRepository
 	@Override
 	public String tooltip(Object... target) throws Exception {
 		if (target.length == 0) {
+			P2Indexer index = getP2Index();
 
 			return "P2: " + name + "\n" //
-				+ "index      " + p2Index.indexFile.getAbsolutePath() + "\n" //
-				+ "uri        " + p2Index.url + "\n" //
-				+ "hash       " + p2Index.urlHash;
+				+ "index      " + index.indexFile.getAbsolutePath() + "\n" //
+				+ "uri        " + index.url + "\n" //
+				+ "hash       " + index.urlHash;
 		}
 		return null;
 	}

@@ -1,0 +1,54 @@
+## Description
+
+Repositories (and other plugins) that implement `aQute.bnd.service.Actionable` offer actions, for example
+the entries shown in the context menu of the Bndtools *Repositories View*. The `action` command lists these
+actions and runs them from the command line, e.g. in CI or Gradle-only builds without Eclipse.
+
+The command works in a project directory and, when not in a project, in a workspace directory. Repository
+plugins are configured on workspace level, so running it in the workspace root is fine.
+
+Without arguments, the actions of all actionables whose title matches the `--filter` glob (default `*`) are
+listed. Each argument is the name of an action to run on every matching actionable. An action can be
+addressed by:
+
+1. its exact *label*, as shown in the listing and in Bndtools (labels may be localized, contain
+   ` :: ` sub-menu separators, and may change), or
+2. its stable *id*, shown in square brackets in the listing. The same id is used for the same function on
+   different repository types, so ids are the preferred way to script actions.
+
+If an action name does not match any action of a matching actionable, or an action fails, an error is
+reported and `bnd` exits with a non-zero exit code.
+
+## Stable action ids
+
+| Id | Repositories | Description |
+|----|--------------|-------------|
+| `trusted-checksums.create` | [MavenBndRepository](/plugins/maven), [BndPomRepository](/plugins/pomrepo) | Create (or overwrite) the [trusted checksums file](/plugins/maven#trusted-checksum-verification) of the repository. A `BndPomRepository` must have `checksumFile` configured. |
+| `revisions.update.micro` | [MavenBndRepository](/plugins/maven) | Update all revisions in the index to the highest MICRO version. |
+| `revisions.update.minor` | [MavenBndRepository](/plugins/maven) | Update all revisions in the index to the highest MINOR version. |
+| `revisions.update.major` | [MavenBndRepository](/plugins/maven) | Update all revisions in the index to the highest MAJOR version. |
+
+Plugin authors can give their actions a stable id by wrapping the `Runnable` in an
+`aQute.bnd.service.IdentifiedAction` in the map returned by `Actionable.actions(Object...)`.
+
+## Examples
+
+List the actions of all repositories:
+
+	   bnd action
+	   # Maven Central
+	   ## actions
+	     Update Revisions :: To higher MICRO revision [revisions.update.micro]
+	     Update Revisions :: To higher MINOR revision [revisions.update.minor]
+	     Update Revisions :: To higher MAJOR revision [revisions.update.major]
+	     Convert :: Text <--> pom.xml
+	     Create Trusted Checksums file [trusted-checksums.create]
+
+Regenerate the trusted checksums file of all repositories supporting it:
+
+	   bnd action trusted-checksums.create
+
+Regenerate the trusted checksums file of a single repository, by id or by label:
+
+	   bnd action -f "Maven Central" trusted-checksums.create
+	   bnd action -f "Maven Central" "Create Trusted Checksums file"

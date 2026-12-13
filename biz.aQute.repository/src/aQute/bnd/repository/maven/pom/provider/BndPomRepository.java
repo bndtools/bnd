@@ -41,6 +41,7 @@ import aQute.bnd.osgi.repository.BridgeRepository.ResourceInfo;
 import aQute.bnd.osgi.resource.ResourceUtils;
 import aQute.bnd.repository.maven.util.RepoActionsUtil;
 import aQute.bnd.service.Actionable;
+import aQute.bnd.service.IdentifiedAction;
 import aQute.bnd.service.Plugin;
 import aQute.bnd.service.Refreshable;
 import aQute.bnd.service.Registry;
@@ -493,28 +494,20 @@ public class BndPomRepository extends BaseRepository
 			return Collections.emptyMap();
 		}
 		Clipboard cb = registry.getPlugin(Clipboard.class);
-		if (cb == null)
-			return null;
 
 		Map<String, Runnable> menu = new TreeMap<>();
-		menu.put("Copy GAVs", () -> {
-			String gavs = bridge.getResourceInfos()
-				.stream()
-				.map(ri -> ri.getName())
-				.collect(joining("\n"));
-			cb.copy(gavs);
-		});
+		if (cb != null) {
+			menu.put("Copy GAVs", () -> {
+				String gavs = bridge.getResourceInfos()
+					.stream()
+					.map(ri -> ri.getName())
+					.collect(joining("\n"));
+				cb.copy(gavs);
+			});
+		}
 
-		menu.put("Generate Trusted Checksums File", () -> {
-			if (repoImpl instanceof PomRepository pr) {
-				try {
-					TrustedChecksums.createTrustedChecksumFile(storage, trustedChecksums.getFile(), pr.archives);
-				} catch (Exception e) {
-					throw Exceptions.duck(e);
-				}
-			}
-
-		});
+		menu.put("Generate Trusted Checksums File",
+			new IdentifiedAction(IdentifiedAction.TRUSTED_CHECKSUMS_CREATE, this::createTrustedChecksumsFile));
 
 		if (target.length == 2) {
 			// Revision Action: 0 = bns, 1 = version
@@ -537,6 +530,31 @@ public class BndPomRepository extends BaseRepository
 	}
 
 
+	/**
+	 * Create (or overwrite) the trusted checksums file for all archives of this
+	 * repository.
+	 *
+	 * @throws IllegalStateException if no {@code checksumFile} is configured or
+	 *             the repository is not based on a pom
+	 */
+	void createTrustedChecksumsFile() {
+		File file = trustedChecksums.getFile();
+		if (file == null) {
+			throw new IllegalStateException(String.format(
+				"Repository %s has no 'checksumFile' configured, cannot create a trusted checksums file", getName()));
+		}
+		if (!(repoImpl instanceof PomRepository pr)) {
+			throw new IllegalStateException(String.format(
+				"Repository %s is not based on pom files or archives, cannot create a trusted checksums file",
+				getName()));
+		}
+		try {
+			TrustedChecksums.createTrustedChecksumFile(storage, file, pr.archives);
+		} catch (Exception e) {
+			throw Exceptions.duck(e);
+		}
+	}
+
 	@Override
 	public String tooltip(Object... target) throws Exception {
 		if (!init()) {
@@ -547,7 +565,7 @@ public class BndPomRepository extends BaseRepository
 			f.format("BndPomRepository             : %s\n", getName());
 			f.format("Tags                         : %s\n", getTags());
 			File trustedChecksumsFile = trustedChecksums.getFile();
-			if (trustedChecksumsFile.exists()) {
+			if (trustedChecksumsFile != null && trustedChecksumsFile.exists()) {
 				f.format("Trusted Checksums File   : %s\n", trustedChecksumsFile);
 			}
 

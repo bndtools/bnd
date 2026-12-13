@@ -33,6 +33,7 @@ import aQute.bnd.osgi.resource.FilterParser;
 import aQute.bnd.osgi.resource.ResourceUtils;
 import aQute.bnd.repository.p2.provider.P2Repository;
 import aQute.bnd.service.Actionable;
+import aQute.bnd.service.IdentifiedAction;
 import aQute.bnd.service.Refreshable;
 import aQute.bnd.service.RemoteRepositoryPlugin;
 import aQute.bnd.service.RepositoryPlugin;
@@ -258,7 +259,17 @@ public class BndRepositoriesService {
 		Workspace ws = workspace(request);
 		RepositoryPlugin repo = repository(ws, request);
 		Map<String, Runnable> actions = actionMap(repo, request);
-		return Map.of("actions", actions == null ? List.of() : List.copyOf(actions.keySet()));
+		if (actions == null) {
+			return Map.of("actions", List.of(), "ids", Map.of());
+		}
+		Map<String, String> ids = new LinkedHashMap<>();
+		actions.forEach((label, action) -> {
+			String id = IdentifiedAction.idOf(action);
+			if (id != null) {
+				ids.put(label, id);
+			}
+		});
+		return Map.of("actions", List.copyOf(actions.keySet()), "ids", ids);
 	}
 
 	public Object runAction(JsonObject request) throws Exception {
@@ -266,12 +277,28 @@ public class BndRepositoriesService {
 		RepositoryPlugin repo = repository(ws, request);
 		String label = required(request, "label");
 		Map<String, Runnable> actions = actionMap(repo, request);
-		Runnable action = actions == null ? null : actions.get(label);
+		Runnable action = actions == null ? null : findAction(actions, label);
 		if (action == null) {
 			throw new IllegalArgumentException("Unknown action: " + label);
 		}
 		action.run();
 		return Map.of("done", true);
+	}
+
+	/**
+	 * Find an action by its exact label first and then by the stable id of an
+	 * {@link IdentifiedAction}.
+	 */
+	static Runnable findAction(Map<String, Runnable> actions, String labelOrId) {
+		Runnable action = actions.get(labelOrId);
+		if (action != null) {
+			return action;
+		}
+		return actions.values()
+			.stream()
+			.filter(a -> labelOrId.equals(IdentifiedAction.idOf(a)))
+			.findFirst()
+			.orElse(null);
 	}
 
 	public Object refresh(JsonObject request) throws Exception {
