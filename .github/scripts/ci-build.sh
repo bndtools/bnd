@@ -38,7 +38,15 @@ fi
 # build
 echo -e "#\n# gradle and maven versions\n#\n"
 ./gradlew --no-daemon --version
-./mvnw --version
+for attempt in 1 2 3 4 5; do
+    if ./mvnw --version; then
+        break
+    fi
+    if [[ $attempt -eq 5 ]]; then
+        exit 1
+    fi
+    sleep $((attempt * 5))
+done
 
 echo -e "#\n# build bnd and bndtools\n#\n"
 # COVERAGE=true measures test coverage with JaCoCo in all builds
