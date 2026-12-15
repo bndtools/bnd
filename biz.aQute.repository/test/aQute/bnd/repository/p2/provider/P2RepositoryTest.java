@@ -1,7 +1,9 @@
 package aQute.bnd.repository.p2.provider;
 
+import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import java.io.File;
 import java.net.URI;
@@ -632,6 +634,28 @@ public class P2RepositoryTest {
 				assertThat(bundleFile).as("get with explicit bundle type for %s", bsn)
 					.isNotNull();
 			}
+		}
+	}
+
+	@Test
+	public void testMissingUrlReportsErrorAndKeepsWorkspaceUsable() throws Exception {
+		try (Workspace w = Workspace.createStandaloneWorkspace(new Processor(), tmp.toURI())) {
+			w.setProperty(Constants.CONNECTION_SETTINGS, "false");
+			w.setBase(tmp);
+			w.setProperty("-plugin.p2",
+				P2Repository.class.getName() + "; name=misconfigured; url.='https://example.com/p2'");
+
+			List<P2Repository> repositories = w.getPlugins(P2Repository.class);
+			assertThat(repositories).hasSize(1);
+			P2Repository p2r = repositories.get(0);
+
+			assertThat(p2r.versions("org.example")).isEmpty();
+			assertThat(p2r.list(null)).isEmpty();
+			assertThat(p2r.get("org.example", Version.ONE, null)).isNull();
+			assertThat(p2r.findProviders(List.of(ResourceUtils.createWildcardRequirement()))
+				.values()).containsExactly(List.of());
+			assertThat(w.getErrors()).singleElement(as(STRING))
+				.contains("misconfigured", "no url parameter", "url.");
 		}
 	}
 }

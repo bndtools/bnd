@@ -7,12 +7,15 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedSet;
+import java.util.TreeSet;
 
 import org.osgi.resource.Capability;
 import org.osgi.resource.Requirement;
@@ -61,8 +64,19 @@ public class P2Repository extends BaseRepository
 	@Override
 	public File get(String bsn, Version version, Map<String, String> properties, DownloadListener... listeners)
 		throws Exception {
+		if (!hasUrl())
+			return null;
 		return getP2Index().get(bsn, version, properties, listeners);
 
+	}
+
+	/**
+	 * A repository without url is misconfigured. It is reported once when its
+	 * properties are set and then acts as an empty repository so that it does
+	 * not break the workspace.
+	 */
+	private boolean hasUrl() {
+		return config != null && config.url() != null;
 	}
 
 	private synchronized P2Indexer getP2Index() {
@@ -78,7 +92,8 @@ public class P2Repository extends BaseRepository
 		URI url = config.url();
 
 		if (url == null)
-			throw new IllegalArgumentException("For a p2 repository you must set the url parameter to the repository");
+			throw new IllegalArgumentException(
+				"For p2 repository " + name + " you must set the url parameter to the repository");
 
 		try {
 			name = config.name(client.toName(url));
@@ -183,11 +198,15 @@ public class P2Repository extends BaseRepository
 
 	@Override
 	public List<String> list(String pattern) throws Exception {
+		if (!hasUrl())
+			return new ArrayList<>();
 		return getP2Index().list(pattern);
 	}
 
 	@Override
 	public SortedSet<Version> versions(String bsn) throws Exception {
+		if (!hasUrl())
+			return new TreeSet<>();
 		return getP2Index().versions(bsn);
 	}
 
@@ -207,6 +226,10 @@ public class P2Repository extends BaseRepository
 		this.config = Converter.cnv(P2Config.class, map);
 		this.name = this.config.name("p2-" + config.url());
 		super.setTags(parse(config.tags(), DEFAULT_REPO_TAGS));
+		if (!hasUrl() && reporter != null)
+			reporter.error(
+				"The p2 repository %s has no url parameter and remains empty. Configured parameters: %s",
+				name, map.keySet());
 	}
 
 	@Override
@@ -221,12 +244,20 @@ public class P2Repository extends BaseRepository
 
 	@Override
 	public boolean refresh() throws Exception {
+		if (!hasUrl())
+			return false;
 		getP2Index().refresh();
 		return true;
 	}
 
 	@Override
 	public Map<Requirement, Collection<Capability>> findProviders(Collection<? extends Requirement> requirements) {
+		if (!hasUrl()) {
+			Map<Requirement, Collection<Capability>> result = new HashMap<>();
+			for (Requirement requirement : requirements)
+				result.put(requirement, new ArrayList<>());
+			return result;
+		}
 		return getP2Index().getBridge()
 			.getRepository()
 			.findProviders(requirements);
@@ -265,7 +296,7 @@ public class P2Repository extends BaseRepository
 
 	@Override
 	public Map<String, Runnable> actions(Object... target) throws Exception {
-		if (target.length == 0) {
+		if (target.length == 0 && hasUrl()) {
 			P2Indexer index = getP2Index();
 			if (index.indexFile.isFile()) {
 				Map<String, Runnable> menu = new LinkedHashMap<>();
@@ -290,6 +321,9 @@ public class P2Repository extends BaseRepository
 	@Override
 	public String tooltip(Object... target) throws Exception {
 		if (target.length == 0) {
+			if (!hasUrl())
+				return "P2: " + name + "\n" //
+					+ "url        not set, the repository is empty";
 			P2Indexer index = getP2Index();
 
 			return "P2: " + name + "\n" //
@@ -312,6 +346,8 @@ public class P2Repository extends BaseRepository
 	 * @throws Exception if an error occurs while fetching features
 	 */
 	public List<Feature> getFeatures() throws Exception {
+		if (!hasUrl())
+			return new ArrayList<>();
 		return getP2Index().getFeatures();
 	}
 
@@ -324,6 +360,8 @@ public class P2Repository extends BaseRepository
 	 * @throws Exception if an error occurs while fetching the feature
 	 */
 	public Feature getFeature(String id, String version) throws Exception {
+		if (!hasUrl())
+			return null;
 		return getP2Index().getFeature(id, version);
 	}
 
