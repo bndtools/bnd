@@ -36,6 +36,8 @@ env:
     -Daether.connector.http.connectionMaxTtl=25
     -Daether.connector.connectTimeout=120000
   BNDTOOLS_CORE_TEST_NOJUNITOSGI: true # This test is very flaky on CI
+  # Mirror of Maven Central used by the bnd workspace to avoid rate limits (HTTP 429)
+  BND_MAVEN_CENTRAL: https://bndtools.jfrog.io/artifactory/central
 
 defaults:
   run:
@@ -74,6 +76,14 @@ jobs:
           ${{ matrix.java }}
     - name: Set up Gradle
       uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+    - name: Restore Maven downloads
+      id: m2-restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: dist/m2
+        key: dist-m2-${{ runner.os }}-${{ github.job }}-${{ hashFiles('cnf/ext/*.mvn', 'cnf/ext/*.bnd', '**/pom.xml', 'gradle.properties') }}
+        restore-keys: |
+          dist-m2-${{ runner.os }}-${{ github.job }}-
     - name: Build
       id: build
       run: |
@@ -84,6 +94,15 @@ jobs:
         name: Dist_Bundles_JDK${{ matrix.java }}_${{ matrix.os }}
         if-no-files-found: error
         path: dist/bundles/
+    - name: Prune bnd artifacts from Maven downloads
+      if: ${{ (github.event_name == 'push') && (steps.m2-restore.outputs.cache-hit != 'true') }}
+      run: ./.github/scripts/prune-dist-m2.sh
+    - name: Save Maven downloads
+      if: ${{ (github.event_name == 'push') && (steps.m2-restore.outputs.cache-hit != 'true') }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: dist/m2
+        key: ${{ steps.m2-restore.outputs.cache-primary-key }}
 
   rebuild:
     needs: build
@@ -117,6 +136,14 @@ jobs:
           ${{ matrix.java }}
     - name: Set up Gradle
       uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+    - name: Restore Maven downloads
+      id: m2-restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: dist/m2
+        key: dist-m2-${{ runner.os }}-${{ github.job }}-${{ hashFiles('cnf/ext/*.mvn', 'cnf/ext/*.bnd', '**/pom.xml', 'gradle.properties') }}
+        restore-keys: |
+          dist-m2-${{ runner.os }}-${{ github.job }}-
     - name: Download dist/bundles
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
@@ -136,4 +163,13 @@ jobs:
           maven/*/target/surefire-reports/TEST-*.xml
           gradle-plugins/*/build/test-results/*/TEST-*.xml
           gradle-plugins/build/reports/*
+    - name: Prune bnd artifacts from Maven downloads
+      if: ${{ (github.event_name == 'push') && (steps.m2-restore.outputs.cache-hit != 'true') }}
+      run: ./.github/scripts/prune-dist-m2.sh
+    - name: Save Maven downloads
+      if: ${{ (github.event_name == 'push') && (steps.m2-restore.outputs.cache-hit != 'true') }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: dist/m2
+        key: ${{ steps.m2-restore.outputs.cache-primary-key }}
 

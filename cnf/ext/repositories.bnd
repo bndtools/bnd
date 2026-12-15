@@ -1,5 +1,6 @@
 releaserepo:            ${workspace}/dist/bundles
-mavencentral:           https://repo.maven.apache.org/maven2
+# CI sets BND_MAVEN_CENTRAL to a mirror to avoid Maven Central rate limits (HTTP 429)
+mavencentral:           ${env;BND_MAVEN_CENTRAL;https://repo.maven.apache.org/maven2}
 sonatype_snapshots:  https://central.sonatype.com/repository/maven-snapshots/
 sonatype_bearer: '${env;SONATYPE_BEARER}'
 
