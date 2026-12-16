@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -282,31 +283,42 @@ class P2Indexer implements Closeable {
 		return getBridge().list(pattern);
 	}
 
+	/**
+	 * The versions of bsn, excluding Eclipse features which are only found
+	 * when requested by type (important e.g. for -buildpath). A p2 repository
+	 * can have a bundle and a feature with the same identity, and the bridge
+	 * keeps one resource per identity, so a feature may hide the bundle.
+	 */
 	SortedSet<Version> versions(String bsn) throws Exception {
-
-		// must only return bundles (not features)
-		// the difficulty for P2Repository is that bsn is not unique (it can be
-		// bundle and feature)
-		// but we need to ensure that in versions() only bundles are return
-		// which is important e.g. for -buildpath
-		Map<Version, ResourceInfo> versionInfos = getBridge().versionInfos(bsn);
+		BridgeRepository bridge = getBridge();
+		Map<Version, ResourceInfo> versionInfos = bridge.versionInfos(bsn);
 
 		TreeSet<Version> versions = new TreeSet<Version>();
+		boolean hidden = false;
 		Set<Entry<Version, ResourceInfo>> entrySet = versionInfos.entrySet();
 		for (Entry<Version, ResourceInfo> entry : entrySet) {
 			Resource resource = entry.getValue()
 				.getResource();
 
-			boolean isFeature = ResourceUtils.hasType(resource, ECLIPSE_FEATURE_CAPABILITY);
-			if (isFeature) {
-				// skip features
-				continue;
-			}
-
-			// here we know it is a bundle
-			versions.add(entry.getKey());
+			if (ResourceUtils.hasType(resource, ECLIPSE_FEATURE_CAPABILITY))
+				hidden = true;
+			else
+				versions.add(entry.getKey());
 		}
+		if (!hidden)
+			return versions;
 
+		Requirement requirement = CapReqBuilder.createIdentityRequirement(bsn, null, null);
+		bridge.getRepository()
+			.findProviders(Collections.singleton(requirement))
+			.getOrDefault(requirement, Collections.emptyList())
+			.stream()
+			.filter(capability -> !ResourceUtils.hasType(capability.getResource(), ECLIPSE_FEATURE_CAPABILITY))
+			.map(capability -> capability.getAttributes()
+				.get(IdentityNamespace.CAPABILITY_VERSION_ATTRIBUTE))
+			.filter(Objects::nonNull)
+			.map(v -> Version.parseVersion(v.toString()))
+			.forEach(versions::add);
 		return versions;
 	}
 
