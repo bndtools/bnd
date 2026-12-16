@@ -28,6 +28,7 @@ import aQute.bnd.build.Workspace;
 import aQute.bnd.osgi.EmbeddedResource;
 import aQute.bnd.osgi.Jar;
 import aQute.bnd.osgi.resource.CapReqBuilder;
+import aQute.bnd.osgi.resource.ResourceUtils;
 import aQute.bnd.service.RepositoryPlugin;
 import aQute.bnd.test.jupiter.InjectTemporaryDirectory;
 import aQute.bnd.version.Version;
@@ -313,12 +314,12 @@ public class P2PlatformFilterTest {
 	}
 
 	/**
-	 * A p2 index with a bundle and a feature of the same identity, used via an
-	 * OSGiRepository. The index keeps one resource per identity, so either one
-	 * hides the other in the lookup by bsn and version.
+	 * A p2 repository with a bundle and a feature of the same identity. The
+	 * feature comes last, so it hides the bundle in the lookup by bsn and
+	 * version of the index, which keeps one resource per identity. Returns the
+	 * workspace with the P2Repository, it has the projects bundle and feature.
 	 */
-	@Test
-	public void testOSGiRepositoryDistinguishesBundleAndFeatureWithTheSameIdentity() throws Exception {
+	private File sharedIdentityWorkspace() throws Exception {
 		File p2 = new File(tmp, "shared-p2");
 		IO.mkdirs(new File(p2, "plugins"));
 		IO.mkdirs(new File(p2, "features"));
@@ -353,16 +354,85 @@ public class P2PlatformFilterTest {
 			artifact.repository.factory.order = artifacts.xml,!
 			""", new File(p2, "p2.index"));
 
-		File p2ws = new File(tmp, "shared-p2-ws");
+		File ws = new File(tmp, "shared-p2-ws");
 		store("""
 			-connection-settings: false
 			-plugin.p2: \\
 			  aQute.bnd.repository.p2.provider.P2Repository; \\
 			    name=fixture; \\
 			    url="%s"
-			""".formatted(p2.toURI()), new File(p2ws, "cnf/build.bnd"));
+			""".formatted(p2.toURI()), new File(ws, "cnf/build.bnd"));
+		sharedIdentityProjects(ws);
+		return ws;
+	}
+
+	private static void sharedIdentityProjects(File ws) throws Exception {
+		store("-buildpath: shared;version=1.0.0\n", new File(ws, "bundle/bnd.bnd"));
+		store("-buildpath: shared;version=latest\n", new File(ws, "latest/bnd.bnd"));
+		store("-buildpath: shared;version=1.0.0;type=org.eclipse.update.feature\n", new File(ws, "feature/bnd.bnd"));
+	}
+
+	/**
+	 * The bundle is listed and returned without a type, the feature only with
+	 * its type, also for -buildpath with an exact version and a range.
+	 */
+	private void assertBundleAndFeatureAreDistinguished(Workspace workspace) throws Exception {
+		RepositoryPlugin repository = workspace.getRepository("fixture");
+		Version version = new Version("1.0.0");
+
+		softly.assertThat(repository.versions("shared"))
+			.as("the bundle hidden by the feature is listed")
+			.containsExactly(version);
+
+		File bundle = repository.get("shared", version, Map.of());
+		softly.assertThat(bundle)
+			.as("without a type the bundle is returned")
+			.isFile();
+		try (Jar jar = new Jar(bundle)) {
+			softly.assertThat(jar.getBsn())
+				.isEqualTo("shared");
+			softly.assertThat(jar.getResource("feature.xml"))
+				.isNull();
+		}
+
+		File feature = repository.get("shared", version, Map.of("type", Feature.TYPE));
+		softly.assertThat(feature)
+			.as("with the feature type the feature is returned")
+			.isFile()
+			.isNotEqualTo(bundle);
+		try (Jar jar = new Jar(feature)) {
+			softly.assertThat(jar.getResource("feature.xml"))
+				.isNotNull();
+		}
+
+		softly.assertThat(buildpath(workspace, "bundle"))
+			.containsExactly("shared");
+		softly.assertThat(buildpath(workspace, "latest"))
+			.containsExactly("shared");
+		softly.assertThat(buildpath(workspace, "feature"))
+			.containsExactly("shared");
+	}
+
+	@Test
+	public void testP2RepositoryDistinguishesBundleAndFeatureWithTheSameIdentity() throws Exception {
+		try (Workspace workspace = Workspace.getWorkspace(sharedIdentityWorkspace())) {
+			P2Repository repository = workspace.getPlugin(P2Repository.class);
+			repository.list(null);
+			Resource indexed = repository.getP2Index0()
+				.getBridge()
+				.get("shared", new Version("1.0.0"));
+			softly.assertThat(ResourceUtils.hasType(indexed, Feature.TYPE))
+				.as("the feature hides the bundle in the index lookup")
+				.isTrue();
+
+			assertBundleAndFeatureAreDistinguished(workspace);
+		}
+	}
+
+	@Test
+	public void testOSGiRepositoryDistinguishesBundleAndFeatureWithTheSameIdentity() throws Exception {
 		File index;
-		try (Workspace workspace = Workspace.getWorkspace(p2ws)) {
+		try (Workspace workspace = Workspace.getWorkspace(sharedIdentityWorkspace())) {
 			P2Repository repository = workspace.getPlugin(P2Repository.class);
 			repository.list(null);
 			index = new File(repository.getLocation(), "index.xml.gz");
@@ -376,41 +446,10 @@ public class P2PlatformFilterTest {
 			    name=fixture; \\
 			    locations="%s"
 			""".formatted(index.toURI()), new File(ws, "cnf/build.bnd"));
-		store("-buildpath: shared;version=1.0.0\n", new File(ws, "bundle/bnd.bnd"));
-		store("-buildpath: shared;version=1.0.0;type=org.eclipse.update.feature\n", new File(ws, "feature/bnd.bnd"));
+		sharedIdentityProjects(ws);
 
 		try (Workspace workspace = Workspace.getWorkspace(ws)) {
-			RepositoryPlugin repository = workspace.getRepository("fixture");
-			Version version = new Version("1.0.0");
-
-			softly.assertThat(repository.versions("shared"))
-				.containsExactly(version);
-
-			File bundle = repository.get("shared", version, Map.of());
-			softly.assertThat(bundle)
-				.as("without a type the bundle is returned")
-				.isFile();
-			try (Jar jar = new Jar(bundle)) {
-				softly.assertThat(jar.getBsn())
-					.isEqualTo("shared");
-				softly.assertThat(jar.getResource("feature.xml"))
-					.isNull();
-			}
-
-			File feature = repository.get("shared", version, Map.of("type", Feature.TYPE));
-			softly.assertThat(feature)
-				.as("with the feature type the feature is returned")
-				.isFile()
-				.isNotEqualTo(bundle);
-			try (Jar jar = new Jar(feature)) {
-				softly.assertThat(jar.getResource("feature.xml"))
-					.isNotNull();
-			}
-
-			softly.assertThat(buildpath(workspace, "bundle"))
-				.containsExactly("shared");
-			softly.assertThat(buildpath(workspace, "feature"))
-				.containsExactly("shared");
+			assertBundleAndFeatureAreDistinguished(workspace);
 		}
 	}
 }
