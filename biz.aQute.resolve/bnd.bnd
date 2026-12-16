@@ -28,7 +28,8 @@
 	slf4j.simple;version=latest
 
 Export-Package:  \
-	biz.aQute.resolve;bnd-plugins=true
+	biz.aQute.resolve;bnd-plugins=true,\
+	biz.aQute.resolve.analysis
 
 -includepackage: \
 	biz.aQute.resolve.*,\

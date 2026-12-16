@@ -1,0 +1,3 @@
+-standalone: ${fileuri;${.}/../../workspace/cnf/repo/index.xml}
+-runfw: org.apache.felix.framework
+-runbundles: printAndExit
