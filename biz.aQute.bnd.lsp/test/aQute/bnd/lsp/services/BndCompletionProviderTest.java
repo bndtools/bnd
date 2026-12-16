@@ -84,7 +84,7 @@ public class BndCompletionProviderTest {
 	public void macroCompletionListsAllBndlibMacrosWithHelp() {
 		List<CompletionItem> items = complete("Bundle-Version: ${");
 		assertThat(items).extracting(CompletionItem::getLabel)
-			.contains("${findfile}", "${foreach}", "${classes}", "${sha1}", "${versionmask}", "${if}");
+			.contains("${.}", "${findfile}", "${foreach}", "${classes}", "${sha1}", "${versionmask}", "${if}");
 		assertThat(items).filteredOn(i -> i.getLabel()
 			.equals("${if}"))
 			.singleElement()

@@ -317,4 +317,32 @@ public class BndLanguageServerTest {
 			server.shutdown().get();
 		}
 	}
+
+	@Test
+	public void definitionResolvesIncludeWithHereMacroAndPrefixesWithoutWorkspace() throws Exception {
+		Path shared = Files.createDirectories(temporary.resolve("shared"));
+		Path platform = shared.resolve("platform.bndrun");
+		Files.writeString(platform, "-standalone: true\n");
+		Path appDir = Files.createDirectories(temporary.resolve("app"));
+		Path common = appDir.resolve("common.bndrun");
+		Files.writeString(common, "-runfw: x\n");
+		Path launch = appDir.resolve("launch.bndrun");
+		String text = "-include: ~${.}/common.bndrun, ${.}/../shared/platform.bndrun\n";
+		Files.writeString(launch, text);
+		String uri = launch.toUri().toString();
+
+		BndLanguageServer server = new BndLanguageServer();
+		try {
+			server.initialize(new InitializeParams()).get();
+			server.getTextDocumentService().didOpen(new DidOpenTextDocumentParams(
+				new TextDocumentItem(uri, "bnd", 1, text)));
+			var defs = server.getTextDocumentService().definition(new org.eclipse.lsp4j.DefinitionParams(
+				new org.eclipse.lsp4j.TextDocumentIdentifier(uri), new org.eclipse.lsp4j.Position(0, 14))).get();
+			assertThat(defs.isLeft()).isTrue();
+			assertThat(defs.getLeft()).extracting(org.eclipse.lsp4j.Location::getUri)
+				.containsExactly(common.toUri().toString(), platform.toUri().toString());
+		} finally {
+			server.shutdown().get();
+		}
+	}
 }
