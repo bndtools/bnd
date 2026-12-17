@@ -58,6 +58,18 @@ class RepoActions {
 	 */
 	static final String ACTION_UPDATE_REVISIONS_MAJOR = "revisions.update.major";
 
+	static final String	TRUSTED_CHECKSUMS_LABEL	= "Create Trusted Checksums file";
+
+	/**
+	 * The actions to create or update the trusted checksums file. These are
+	 * also available when the repository failed to initialize.
+	 */
+	Map<String, Runnable> getTrustedChecksumsActions() {
+		Map<String, Runnable> map = new LinkedHashMap<>();
+		RepoActionsUtil.addTrustedChecksumsActions(map, TRUSTED_CHECKSUMS_LABEL, this::createTrustedChecksumsFile);
+		return map;
+	}
+
 	Map<String, Runnable> getRepoActions(final Clipboard clipboard) throws Exception {
 		Map<String, Runnable> map = new LinkedHashMap<>();
 
@@ -70,8 +82,7 @@ class RepoActions {
 		map.put("Convert :: Text <--> pom.xml", () -> {
 			convertTextXmlRevisions();
 		});
-		map.put("Create Trusted Checksums file",
-			new IdentifiedAction(IdentifiedAction.TRUSTED_CHECKSUMS_CREATE, this::createTrustedChecksumsFile));
+		RepoActionsUtil.addTrustedChecksumsActions(map, TRUSTED_CHECKSUMS_LABEL, this::createTrustedChecksumsFile);
 		if (clipboard != null) {
 			map.put("Update Revisions :: Dry run to clipboard - Update to higher MICRO revision", () -> {
 				clipboard.copy(preview(micro));
@@ -295,13 +306,9 @@ class RepoActions {
 		}
 	}
 
-	private void createTrustedChecksumsFile() {
-		try {
-			mbr.createTrustedChecksumsFile();
-			repo.refresh();
-		} catch (Exception e) {
-			throw Exceptions.duck(e);
-		}
+	private void createTrustedChecksumsFile(boolean force) throws Exception {
+		mbr.createTrustedChecksumsFile(force);
+		repo.refresh();
 	}
 
 }

@@ -34,6 +34,7 @@ import java.util.regex.Pattern;
 
 import org.osgi.resource.Resource;
 import org.osgi.util.promise.Deferred;
+import org.osgi.util.promise.FailedPromisesException;
 import org.osgi.util.promise.Promise;
 import org.osgi.util.promise.PromiseFactory;
 import org.slf4j.Logger;
@@ -151,9 +152,9 @@ class IndexFile {
 						Throwable failure = Exceptions.unrollCause(failed.getFailure(),
 							InvocationTargetException.class);
 
-						if (failure instanceof TrustedChecksumException) {
-							throw Exceptions.duck(failure); // fail this
-															// operation
+						TrustedChecksumException tce = trustedChecksumFailure(failure);
+						if (tce != null) {
+							throw tce; // fail this operation
 						}
 
 						logger.debug("Failure occured updating index {}", getMessage(failure), failed.getFailure());
@@ -317,6 +318,37 @@ class IndexFile {
 				bridge = Memoize.supplier(() -> new BridgeRepository(resourcesRepository));
 				return Boolean.TRUE;
 			});
+	}
+
+	/**
+	 * Find a trusted checksum failure. Downloads run asynchronously and are
+	 * combined with {@link PromiseFactory#all(java.util.Collection)}, which
+	 * fails with a {@link FailedPromisesException}, so a trusted checksum
+	 * failure of a download must be found in its failed promises.
+	 *
+	 * @param failure the failure
+	 * @return the trusted checksum failure or {@code null}
+	 */
+	private static TrustedChecksumException trustedChecksumFailure(Throwable failure) {
+		if (failure instanceof TrustedChecksumException tce) {
+			return tce;
+		}
+		if (failure instanceof FailedPromisesException fpe) {
+			for (Promise<?> p : fpe.getFailedPromises()) {
+				try {
+					Throwable cause = Exceptions.unrollCause(p.getFailure(), InvocationTargetException.class);
+					TrustedChecksumException tce = trustedChecksumFailure(cause);
+					if (tce != null) {
+						return tce;
+					}
+				} catch (InterruptedException e) {
+					Thread.currentThread()
+						.interrupt();
+					return null;
+				}
+			}
+		}
+		return null;
 	}
 
 	private Map<Archive, Resource> failed(Archive archive, Throwable t) {

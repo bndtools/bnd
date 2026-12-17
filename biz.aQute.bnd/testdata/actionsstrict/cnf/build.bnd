@@ -1,0 +1,18 @@
+-plugin.1.Maven: \
+	aQute.bnd.repository.maven.provider.MavenBndRepository; \
+		releaseUrl="${fileuri;${workspace}/cnf/remote}"; \
+		local="${workspace}/cnf/cache/local"; \
+		index=${.}/central.maven; \
+		checksumFile=${.}/central.checksums; \
+		checksumPolicy=strict; \
+		name="Maven"
+
+-plugin.2.Pom: \
+	aQute.bnd.repository.maven.pom.provider.BndPomRepository; \
+		releaseUrl="${fileuri;${workspace}/cnf/remote}"; \
+		local="${workspace}/cnf/cache/pomlocal"; \
+		revision="example:printAndExit:1.0.0"; \
+		transitive=false; \
+		checksumFile=${.}/pom.checksums; \
+		checksumPolicy=strict-jar-only; \
+		name="Pom"

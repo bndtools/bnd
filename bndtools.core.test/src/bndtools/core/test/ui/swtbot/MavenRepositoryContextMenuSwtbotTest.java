@@ -123,7 +123,8 @@ class MavenRepositoryContextMenuSwtbotTest extends AbstractFeatureSwtbotTest {
 
 	@Test
 	void repositoryOffersCreateTrustedChecksumsFile() {
-		assertThat(rootLabels(repository(LENIENT_REPO))).contains("Create Trusted Checksums file");
+		assertThat(rootLabels(repository(LENIENT_REPO))).contains("Create Trusted Checksums file",
+			"Create Trusted Checksums file (force: overwrite changed checksums)");
 	}
 
 	// bundle level

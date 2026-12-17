@@ -8,14 +8,20 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.concurrent.Executors;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import aQute.bnd.osgi.Processor;
+import aQute.lib.io.IO;
+import aQute.libg.cryptography.SHA1;
+import aQute.libg.cryptography.SHA256;
 import aQute.maven.api.Archive;
 import aQute.maven.provider.TrustedChecksums.ArtifactChecksum;
 import aQute.maven.provider.TrustedChecksums.ChecksumPolicy;
 import aQute.maven.provider.TrustedChecksums.TrustedChecksumException;
+import aQute.maven.provider.TrustedChecksums.UpdateResult;
 
 public class TrustedChecksumsTest {
 	@Test
@@ -264,5 +270,129 @@ public class TrustedChecksumsTest {
 		boolean result = tc.checkTrustedChecksum(javadocArchive, dummyFile);
 		assertEquals(false, result);
 	}
-}
 
+	private static MavenRepository localRepo(File base) throws Exception {
+		// a local only repository without trusted checksums verification
+		return new MavenRepository(base, "test", List.of(), List.of(), Executors.newCachedThreadPool(),
+			new Processor());
+	}
+
+	private static File install(MavenRepository repo, String gav, String content) throws Exception {
+		File file = repo.toLocalFile(Archive.valueOf(gav));
+		IO.mkdirs(file.getParentFile());
+		IO.store(content, file);
+		return file;
+	}
+
+	@Test
+	public void testUpdateTrustedChecksumFile(@TempDir File tmpDir) throws Exception {
+		MavenRepository repo = localRepo(new File(tmpDir, "m2"));
+		File unchanged = install(repo, "org.example:unchanged:1.0", "unchanged");
+		File changed = install(repo, "org.example:changed:1.0", "changed");
+		File sha256 = install(repo, "org.example:sha256:1.0", "sha256");
+		File added = install(repo, "org.example:added:1.0", "added");
+
+		File checksumsFile = new File(tmpDir, "test.checksums");
+		IO.store("# comment\n" //
+			+ "org.example:unchanged:1.0=sha1:" + SHA1.digest(unchanged)
+				.asHex()
+			+ "\n" //
+			+ "org.example:changed:1.0=sha1:" + SHA1.digest("original".getBytes(StandardCharsets.UTF_8))
+				.asHex()
+			+ "\n" //
+			+ "org.example:sha256:1.0=sha256:" + SHA256.digest(sha256)
+				.asHex()
+			+ "\n" //
+			+ "org.example:removed:1.0=sha1:abcdef\n", checksumsFile);
+
+		List<Archive> archives = List.of(Archive.valueOf("org.example:unchanged:1.0"),
+			Archive.valueOf("org.example:changed:1.0"), Archive.valueOf("org.example:sha256:1.0"),
+			Archive.valueOf("org.example:added:1.0"));
+
+		UpdateResult result = TrustedChecksums.updateTrustedChecksumFile(repo, checksumsFile, archives, false);
+
+		assertThat(result.added()).containsExactly(Archive.valueOf("org.example:added:1.0"));
+		assertThat(result.removed()).containsExactly(Archive.valueOf("org.example:removed:1.0"));
+		assertThat(result.kept()).containsExactly(Archive.valueOf("org.example:changed:1.0"));
+		assertThat(result.updated()).isEmpty();
+		assertThat(result.failed()).isEmpty();
+
+		TrustedChecksums tc = new TrustedChecksums(checksumsFile, ChecksumPolicy.STRICT);
+		tc.open();
+		assertThat(tc.checkTrustedChecksum(Archive.valueOf("org.example:unchanged:1.0"), unchanged)).isTrue();
+		assertThat(tc.checkTrustedChecksum(Archive.valueOf("org.example:added:1.0"), added)).isTrue();
+		// the hash type of an existing entry is retained
+		assertThat(tc.get(Archive.valueOf("org.example:sha256:1.0"))
+			.hashType()).isEqualTo("sha256");
+		assertThat(tc.checkTrustedChecksum(Archive.valueOf("org.example:sha256:1.0"), sha256)).isTrue();
+		assertThat(tc.get(Archive.valueOf("org.example:removed:1.0"))).isNull();
+		// the changed checksum was kept and still fails
+		File changedFile = changed;
+		assertThrows(TrustedChecksumException.class,
+			() -> tc.checkTrustedChecksum(Archive.valueOf("org.example:changed:1.0"), changedFile));
+		// the verification deleted the file
+		changed = install(repo, "org.example:changed:1.0", "changed");
+
+		// force overwrites the changed checksum
+		result = TrustedChecksums.updateTrustedChecksumFile(repo, checksumsFile, archives, true);
+		assertThat(result.added()).isEmpty();
+		assertThat(result.removed()).isEmpty();
+		assertThat(result.kept()).isEmpty();
+		assertThat(result.updated()).containsExactly(Archive.valueOf("org.example:changed:1.0"));
+
+		tc.open();
+		assertThat(tc.checkTrustedChecksum(Archive.valueOf("org.example:changed:1.0"), changed)).isTrue();
+
+		// nothing changed, the file is not written
+		long lastModified = checksumsFile.lastModified() - 10_000;
+		checksumsFile.setLastModified(lastModified);
+		result = TrustedChecksums.updateTrustedChecksumFile(repo, checksumsFile, archives, false);
+		assertThat(result.added()).isEmpty();
+		assertThat(result.updated()).isEmpty();
+		assertThat(result.kept()).isEmpty();
+		assertThat(checksumsFile.lastModified()).isEqualTo(lastModified);
+	}
+
+	@Test
+	public void testUpdateTrustedChecksumFileCreatesNewFile(@TempDir File tmpDir) throws Exception {
+		MavenRepository repo = localRepo(new File(tmpDir, "m2"));
+		File a = install(repo, "org.example:a:1.0", "a");
+		File checksumsFile = new File(tmpDir, "sub/test.checksums");
+
+		UpdateResult result = TrustedChecksums.updateTrustedChecksumFile(repo, checksumsFile,
+			List.of(Archive.valueOf("org.example:a:1.0")), false);
+		assertThat(result.added()).containsExactly(Archive.valueOf("org.example:a:1.0"));
+		assertThat(IO.collect(checksumsFile)).startsWith("#")
+			.contains("org.example:a:1.0=sha1:" + SHA1.digest(a)
+				.asHex());
+	}
+
+	@Test
+	public void testUpdateTrustedChecksumFileSnapshotsAndMissing(@TempDir File tmpDir) throws Exception {
+		MavenRepository repo = localRepo(new File(tmpDir, "m2"));
+		File snapshot = install(repo, "org.example:snap:1.0-SNAPSHOT", "new snapshot");
+
+		File checksumsFile = new File(tmpDir, "test.checksums");
+		IO.store("org.example:snap:1.0-SNAPSHOT=sha1:abcdef\n" //
+			+ "org.example:missing:1.0=sha1:123456\n", checksumsFile);
+
+		UpdateResult result = TrustedChecksums.updateTrustedChecksumFile(repo, checksumsFile,
+			List.of(Archive.valueOf("org.example:snap:1.0-SNAPSHOT"), Archive.valueOf("org.example:missing:1.0"),
+				Archive.valueOf("org.example:missingnew:1.0")),
+			false);
+
+		// snapshots are mutable, their checksum is updated without force
+		assertThat(result.updated()).containsExactly(Archive.valueOf("org.example:snap:1.0-SNAPSHOT"));
+		assertThat(result.kept()).isEmpty();
+		assertThat(result.failed()).containsExactlyInAnyOrder(Archive.valueOf("org.example:missing:1.0"),
+			Archive.valueOf("org.example:missingnew:1.0"));
+
+		TrustedChecksums tc = new TrustedChecksums(checksumsFile, ChecksumPolicy.STRICT);
+		tc.open();
+		assertThat(tc.checkTrustedChecksum(Archive.valueOf("org.example:snap:1.0-SNAPSHOT"), snapshot)).isTrue();
+		// the entry of an archive that could not be obtained is kept
+		assertThat(tc.get(Archive.valueOf("org.example:missing:1.0"))
+			.hash()).isEqualTo("123456");
+		assertThat(tc.get(Archive.valueOf("org.example:missingnew:1.0"))).isNull();
+	}
+}

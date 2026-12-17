@@ -72,4 +72,69 @@ public class TestBndActionCommand extends TestBndMainBase {
 
 		expectErrorContains("Repository Pom has no 'checksumFile' configured");
 	}
+
+	private static final String ACTIONS_STRICT = "actionsstrict";
+
+	@Test
+	public void testTrustedChecksumsForceActionsAreListed() throws Exception {
+		initTestData(ACTIONS_STRICT);
+
+		executeBndCmd("action");
+
+		// the normal and the force action are offered for both repositories
+		expectOutputContains("# Maven");
+		expectOutputContains("Create Trusted Checksums file [trusted-checksums.create]");
+		expectOutputContains(
+			"Create Trusted Checksums file (force: overwrite changed checksums) [trusted-checksums.create.force]");
+		expectOutputContains("# Pom");
+		expectOutputContains("Generate Trusted Checksums File [trusted-checksums.create]");
+		expectOutputContains(
+			"Generate Trusted Checksums File (force: overwrite changed checksums) [trusted-checksums.create.force]");
+	}
+
+	@Test
+	public void testCreateTrustedChecksumsWhenStrictInitFails() throws Exception {
+		initTestData(ACTIONS_STRICT);
+		File checksums = folder.getFile("cnf/central.checksums");
+		assertThat(checksums).doesNotExist();
+
+		executeBndCmd("action", "-f", "Maven", "trusted-checksums.create");
+
+		assertThat(capturedStdIO.getSystemErrContent()).doesNotContain("Action 'trusted-checksums.create'");
+		assertThat(checksums).isFile();
+		assertThat(IO.collect(checksums)).contains("example:printAndExit:1.0.0=sha1:");
+	}
+
+	@Test
+	public void testCreateTrustedChecksumsForPomWhenStrictInitFails() throws Exception {
+		initTestData(ACTIONS_STRICT);
+		File checksums = folder.getFile("cnf/pom.checksums");
+		assertThat(checksums).doesNotExist();
+
+		executeBndCmd("action", "-f", "Pom", "trusted-checksums.create");
+
+		assertThat(capturedStdIO.getSystemErrContent()).doesNotContain("Action 'trusted-checksums.create'");
+		assertThat(checksums).isFile();
+		assertThat(IO.collect(checksums)).contains("example:printAndExit:1.0.0=sha1:");
+	}
+
+	@Test
+	public void testChangedTrustedChecksumIsKeptUnlessForced() throws Exception {
+		initTestData(ACTIONS_STRICT);
+		File checksums = folder.getFile("cnf/central.checksums");
+		IO.store("example:printAndExit:1.0.0=sha1:0123456789abcdef0123456789abcdef01234567\n", checksums);
+
+		executeBndCmd("action", "-f", "Maven", "trusted-checksums.create");
+
+		expectErrorContains("Action 'trusted-checksums.create' on Maven failed");
+		expectErrorContains("trusted-checksums.create.force");
+		assertThat(IO.collect(checksums))
+			.contains("example:printAndExit:1.0.0=sha1:0123456789abcdef0123456789abcdef01234567");
+
+		executeBndCmd("action", "-f", "Maven", "trusted-checksums.create.force");
+
+		assertThat(capturedStdIO.getSystemErrContent()).doesNotContain("Action 'trusted-checksums.create.force'");
+		assertThat(IO.collect(checksums)).contains("example:printAndExit:1.0.0=sha1:")
+			.doesNotContain("0123456789abcdef0123456789abcdef01234567");
+	}
 }
