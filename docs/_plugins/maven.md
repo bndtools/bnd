@@ -76,7 +76,7 @@ The class name of the plugin is `aQute.bnd.repository.maven.provider.MavenBndRep
 | `name`           | `NAME`| `Maven` | The name of the repository.|
 | `index`          | `PATH`| `cnf/<name>.mvn` | The path to the _index_ file. The index file is a list of Maven _coordinates_ (text with one GAV per line or pom.xml).|
 | `checksumFile`   | `PATH`| `<index-dir>/<index-filename>.checksums` | The path to the trusted checksum file relative to `build.bnd`. If not specified, defaults to a `.checksums` sidecar file next to the index file. See [Trusted Checksum Verification](#trusted-checksum-verification).|
-| `checksumRecord`   | `boolean` | `false` | When set to `true`, the repository generates (records) the trusted checksum file after successful repository initialization. Checksums are computed for all artifacts currently listed in the index file and written to the default sidecar location (`<index>.checksums`) or the path specified by `checksumFile`. **Important:** `checksumRecord=true` does not bootstrap `checksumPolicy=strict` on a missing checksum file; strict initialization fails before recording can run. 
+| `checksumRecord`   | `boolean` | `false` | **Deprecated** since bnd 7.6.0, targeted for removal in bnd 8.0. Use the [trusted checksums action](#generating-checksums-file-in-bndtools) or [`bnd action trusted-checksums.create`](#generating-checksums-file-from-the-command-line) instead. When set to `true`, the repository generates (records) the trusted checksum file after successful repository initialization. Checksums are computed for all artifacts currently listed in the index file and written to the default sidecar location (`<index>.checksums`) or the path specified by `checksumFile`. **Important:** `checksumRecord=true` does not bootstrap `checksumPolicy=strict` on a missing checksum file; strict initialization fails before recording can run. 
 | `checksumPolicy`   | enum `strict` `strict-jar-only` `lenient` | `lenient` | Controls how checksums are validated when a checksum file is present. See [Checksum Policy](#checksum-policy) for details. |
 | `tags`           | `STRING`|  | Comma separated list of tags. (e.g. resolve, baseline, release) Use a placeholder like &lt;&lt;EMPTY&gt;&gt; to exclude the repo from resolution. The `resolve` tag is picked up by the [-runrepos](/instructions/runrepos.html) instruction.|
 | `source`         | `STRING`| `org.osgi:org.osgi.service.log:1.3.0 org.osgi:org.osgi.service.log:1.2.0` | A space, comma, semicolon, or newline separated GAV string. |
@@ -178,6 +178,8 @@ To properly release the revision we need to know Maven specific information that
 
 In general, the plugin will first _install_ the JARs and its constituents into the `local` revision directory, using the Maven naming rules. If this is successful, it uploads the files to the remote repository using the remote naming rules. It will then update the `maven-metadata` to reflect the new release.
 
+If a trusted checksums file is configured, the released binary, its pom and its sources jar are trusted: since they were produced by this workspace, their trusted checksums are added to the file, or updated, e.g. for a snapshot. Only the archives that must have an entry under the `checksumPolicy` or already have one are written. Commit the updated file together with the index file.
+
 In Maven, revisions that end in `-SNAPSHOT` are treated special in many places. In bnd, we support this model with the [-snapshot] and [-pom] instructions. If a `snapshotUrl` is specified, then versions that end in `SNAPSHOT` are released to that URL.
 
 ## Authentication
@@ -232,6 +234,12 @@ org.osgi:osgi.core:6.0.0=sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6
 ```
 
 ### Generating the Checksums File
+
+The recommended way to create or update the trusted checksums file is the "Create Trusted Checksums file" action, see [Generating checksums file in Bndtools](#generating-checksums-file-in-bndtools) and [Generating checksums file from the command line](#generating-checksums-file-from-the-command-line). It keeps changed trusted checksums unless forced, works when the repository fails to initialize because of the trusted checksum verification, and records everything `checksumPolicy=strict` requires.
+
+#### checksumRecord (deprecated)
+
+**Deprecated:** `checksumRecord` is deprecated since bnd 7.6.0 and targeted for removal in bnd 8.0, and a warning is reported when it is set. It rewrites the trusted checksums file, which should be reviewed and committed, on every repository initialization and trusts whatever was downloaded. Use the action instead.
 
 The `checksumRecord` configuration option enables automatic generation of the trusted checksum file after successful repository initialization.
 
@@ -324,10 +332,11 @@ checksumPolicy=lenient
 
 In `strict` mode:
 - A checksum file **must** exist; the build fails if it is missing
-- **Every** dependency in the repository index must have a matching entry in the checksum file with the correct BSN and version
-- If a dependency is missing from the checksum file or has a different version, the build fails with an error
+- **Every** artifact the repository downloads must have a matching entry in the checksum file with the correct BSN and version. This includes artifacts with a classifier (e.g. `sources`) and, for the [Bnd Pom Repository](pomrepo.html#trusted-checksum-verification), the `.pom` files
+- If an artifact is missing from the checksum file or has a different version, the build fails with an error
 - This mode ensures complete traceability: all dependencies must be explicitly validated against known-good checksums
 - `checksumRecord=true` does not change this requirement in the same run.
+- The repository also fetches artifacts on demand, which must have an entry as well: the `sources` jar when Bndtools asks for the sources of a bundle, and the `.pom` files (including parent poms and imported BOMs) for the actions that add or copy the dependencies of an artifact. Therefore, with this policy the generated file also contains the `.pom` files of the artifacts in the index and their `sources` jars, if they exist. This requires downloading them when the file is generated.
 
 Configuration:
 ```
@@ -338,9 +347,9 @@ checksumPolicy=strict
 
 In `strict-jar-only` mode:
 - A checksum file **must** exist; the build fails if it is missing
-- **Only base JAR artifacts** (without classifiers) must have matching entries in the checksum file
-- Classifiers like `sources`, `javadoc`, and `tests` are **exempt** from checksum validation
-- If a base JAR is missing from the checksum file, the build fails with an error
+- **Only main JAR artifacts** (extension `jar` without a classifier) must have matching entries in the checksum file
+- Other artifacts, i.e. classifiers like `sources`, `javadoc`, and `tests`, and other extensions like `.pom` or `.zip` files, are only verified if they have an entry in the checksum file, as in lenient mode. The generated file contains an entry for every artifact in the index, so e.g. a `.zip` in the index is verified as well
+- If a main JAR is missing from the checksum file, the build fails with an error
 - This mode provides a pragmatic middle ground between strict and lenient validation
 - Useful when working with repositories that provide source/javadoc artifacts which may not have checksums
 
@@ -350,6 +359,39 @@ checksumPolicy=strict-jar-only
 ```
 
 **Use Case Example:** Strict JAR Only mode is useful for development and CI environments where you want strict validation of released binaries (base JARs) but also need flexible access to optional artifacts like source code or documentation.
+
+### What the Generated File Contains per Policy
+
+The [trusted checksums action](#generating-checksums-file-in-bndtools) writes the entries the `checksumPolicy` requires. For example, for an index with the single entry
+
+```
+org.apache.felix:org.apache.felix.http.servlet-api:3.0.0
+```
+
+the generated file contains with `checksumPolicy=strict`:
+
+```
+# Generated Trusted Checksums for each GAV in the maven index
+org.apache.felix:felix-parent:pom:6=sha1:CA3AE4C60673A6491B132ADD8BCF0F8A2AA5E311
+org.apache.felix:org.apache.felix.http.parent:pom:12=sha1:05B8C0D3B0AF8BDD08CA6909DF367B8AFCEAA86B
+org.apache.felix:org.apache.felix.http.servlet-api:3.0.0=sha1:4869573642FC58533FC067C932E9FAD5D0949956
+org.apache.felix:org.apache.felix.http.servlet-api:jar:sources:3.0.0=sha1:C8B9008A4877F8DF1647F707A100EF932A38E004
+org.apache.felix:org.apache.felix.http.servlet-api:pom:3.0.0=sha1:98B3A4A270CBF985DB38DB908EC7897E21CD4B20
+org.apache:apache:pom:21=sha1:649B700A1B2B4A1D87E7AE8E3F47BFE101B2A4A5
+```
+
+- the main jar,
+- its `sources` jar (`jar:sources`), because Bndtools fetches it on demand. It is only recorded if it exists,
+- its `.pom` file and the whole parent chain (`org.apache.felix.http.parent` → `felix-parent` → `apache`), plus imported BOMs (e.g. `org.slf4j:slf4j-bom`), because the actions that add or copy the dependencies read them.
+
+With `checksumPolicy=strict-jar-only` or `lenient` the file only contains the entries of the index, here the main jar:
+
+```
+# Generated Trusted Checksums for each GAV in the maven index
+org.apache.felix:org.apache.felix.http.servlet-api:3.0.0=sha1:4869573642FC58533FC067C932E9FAD5D0949956
+```
+
+Entries that the policy does not require are removed when the file is regenerated, e.g. after switching from `strict` to `strict-jar-only`. Expect a `strict` file to be considerably larger: roughly three lines per index entry, plus the shared parent poms and BOMs.
 
 ### Expected Behavior
 
@@ -363,7 +405,7 @@ checksumPolicy=strict-jar-only
 
 In lenient mode, you can incrementally add entries to the checksum file: only artifacts explicitly listed are verified. Artifacts not listed in the file are passed through without verification.
 
-**Note:** In strict JAR only mode, classifiers (`sources`, `javadoc`, `tests`) are always exempt from checksum validation. Only base JAR artifacts (without classifiers) are subject to strict validation. Classifiers are verified only if they have explicit entries in the checksum file and all other conditions match (but entries are typically not necessary). This mode allows you to enforce strict validation on released binaries while remaining flexible with optional artifacts.
+**Note:** In strict JAR only mode, only main JAR artifacts (extension `jar` without a classifier) must have an entry. Classifiers (`sources`, `javadoc`, `tests`) and other extensions (e.g. `.pom` files) do not need an entry, but if they have one, they are verified against it. This mode allows you to enforce strict validation on released binaries while remaining flexible with optional artifacts.
 
 ## IDEs
 

@@ -250,7 +250,8 @@ class Releaser implements Release {
 			return;
 
 		Archive archive = iterator.next();
-		File f = home.toLocalFile(archive);
+		// written by this releaser, do not verify its trusted checksum
+		File f = home.toLocalFile(archive.localPath);
 		try {
 			repo.store(f, archive.remotePath);
 			if (passphrase != null)

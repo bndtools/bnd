@@ -52,7 +52,15 @@ public interface Configuration {
 	/**
 	 * If <code>true</code> the checksumFile will be automatically generated on
 	 * initialization.
+	 *
+	 * @deprecated targeted for removal in bnd 8.0, because it rewrites the
+	 *             trusted checksums file, which should be reviewed and
+	 *             committed, on every initialization and trusts whatever was
+	 *             downloaded. Use the "Generate/Create Trusted Checksums File"
+	 *             action in Bndtools or
+	 *             {@code bnd action trusted-checksums.create} instead.
 	 */
+	@Deprecated(forRemoval = true, since = "7.6.0")
 	boolean checksumRecord();
 
 	/**

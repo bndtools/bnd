@@ -114,9 +114,19 @@ The repository view in the IDE will show detailed information when you hover the
 The Bnd Pom Repository supports trusted checksum verification to protect against tampered or corrupted artifacts.
 See the section in [MavenBndRepository - Trusted Checksum Verification](maven.html#trusted-checksum-verification) for more details.
 
-The trusted checksums file can be generated or updated with the "Generate Trusted Checksums File" action in Bndtools or with the [bnd CLI](/commands/action): `bnd action -f "<repo name>" trusted-checksums.create`. This requires `checksumFile` to be configured; otherwise an error is reported. Trusted checksums that differ from the artifacts are kept and reported. Use the "Generate Trusted Checksums File (force: overwrite changed checksums)" action or the action id `trusted-checksums.create.force` to overwrite them. See [Generating checksums file in Bndtools](maven.html#generating-checksums-file-in-bndtools) for details. The actions also work when the repository fails to initialize because of the trusted checksum verification.
+The trusted checksums file can be generated or updated with the "Generate Trusted Checksums File" action in Bndtools or with the [bnd CLI](/commands/action): `bnd action -f "<repo name>" trusted-checksums.create`. This requires `checksumFile` to be configured; otherwise an error is reported. Trusted checksums that differ from the artifacts are kept and reported. Use the "Generate Trusted Checksums File (force: overwrite changed checksums)" action or the action id `trusted-checksums.create.force` to overwrite them. See [Generating checksums file in Bndtools](maven.html#generating-checksums-file-in-bndtools) for details. The actions also work when the repository fails to initialize because of the trusted checksum verification. The `checksumRecord` option, which generates the file on every initialization, is deprecated since bnd 7.6.0 and targeted for removal in bnd 8.0; use the actions instead.
 
-**Limitation:** The generated file only contains the jar artifacts of the repository. However, the repository also downloads the `.pom` file of each artifact while reading the poms, and with `checksumPolicy=strict` or `strict-jar-only` these `.pom` files are verified as well. Since they have no entry in the file, the affected artifacts fail to load. Until this is resolved, use `checksumPolicy=lenient` for a Bnd Pom Repository. Note that `.pom` entries added manually are removed again when the file is regenerated.
+The repository downloads the `.pom` file of each artifact, and of its parent poms and imported BOMs, while reading the poms. Which of these files are verified and recorded depends on the `checksumPolicy`:
+
+- `strict`: the `.pom` files are verified as well. The generated file therefore also contains an entry for every `.pom` file that was read, e.g. `example:printAndExit:pom:1.0.0=sha1:…`, and for the `sources` jar of every jar, if it exists, because Bndtools fetches it on demand when it shows the sources of a bundle.
+- `strict-jar-only`: only the main jars must have an entry. The generated file only contains the jars.
+- `lenient`: only the artifacts that have an entry are verified. The generated file only contains the jars.
+
+Note that entries that are not needed (e.g. `.pom` entries with `strict-jar-only`) are removed when the file is regenerated.
+
+See [What the Generated File Contains per Policy](maven.html#what-the-generated-file-contains-per-policy) for an example.
+
+A repository configured with `query` cannot generate a trusted checksums file, so it cannot be used with `checksumPolicy=strict` or `strict-jar-only`.
 
 ## Caveats
 

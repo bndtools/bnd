@@ -10,6 +10,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Formatter;
@@ -61,6 +62,7 @@ import aQute.maven.api.Archive;
 import aQute.maven.provider.MavenBackingRepository;
 import aQute.maven.provider.MavenRepository;
 import aQute.maven.provider.TrustedChecksums;
+import aQute.maven.provider.TrustedChecksums.ChecksumPolicy;
 import aQute.maven.provider.TrustedChecksums.TrustedChecksumException;
 import aQute.maven.provider.TrustedChecksums.UpdateResult;
 import aQute.service.reporter.Reporter;
@@ -226,7 +228,12 @@ public class BndPomRepository extends BaseRepository
 			}
 
 			// Generate trusted checksums file if recording is enabled
-			if (configuration.checksumRecord() && repoImpl instanceof PomRepository pr) {
+			@SuppressWarnings("removal")
+			boolean checksumRecord = configuration.checksumRecord();
+			if (checksumRecord && repoImpl instanceof PomRepository pr) {
+				reporter.warning(
+					"The checksumRecord option of repository %s is deprecated since bnd 7.6.0 and targeted for removal in bnd 8.0. Use the 'trusted checksums' action in Bndtools or 'bnd action trusted-checksums.create' to create or update the trusted checksums file instead",
+					name);
 				try {
 					TrustedChecksums.createTrustedChecksumFile(storage, trustedChecksums.getFile(), pr.archives);
 				} catch (Exception e) {
@@ -590,6 +597,8 @@ public class BndPomRepository extends BaseRepository
 			verified.getSnapshotRepositories(), client.promiseFactory()
 				.executor(),
 			reporter);
+		// the traversal verifies the poms it obtains, see trustedArchives()
+		unverified.recordPomArchives();
 
 		UpdateResult result;
 		File location = File.createTempFile("trusted-checksums-", ".xml");
@@ -601,7 +610,9 @@ public class BndPomRepository extends BaseRepository
 			} else {
 				pr.archives(archives);
 			}
-			result = TrustedChecksums.updateTrustedChecksumFile(unverified, file, pr.archives, force);
+			result = TrustedChecksums.updateTrustedChecksumFile(unverified, file,
+				trustedArchives(pr.archives, unverified.getRecordedPomArchives()), onDemandArchives(pr.archives),
+				force);
 		} finally {
 			IO.delete(location);
 		}
@@ -610,6 +621,32 @@ public class BndPomRepository extends BaseRepository
 		reloadTrustedChecksums(result);
 		RepoActionsUtil.reportTrustedChecksumsUpdate(reporter, name, file, result);
 		return result;
+	}
+
+	/*
+	 * The archives that need a trusted checksum: the archives of the
+	 * repository and the poms obtained while traversing the poms, i.e. the
+	 * poms of the archives, their parents and imported BOMs. The poms are only
+	 * included with the strict policy, the only policy that requires them.
+	 */
+	private List<Archive> trustedArchives(Collection<Archive> archives, Collection<Archive> poms) {
+		List<Archive> result = new ArrayList<>(archives);
+		if (trustedChecksums.getChecksumPolicy() == ChecksumPolicy.STRICT) {
+			result.addAll(poms);
+		}
+		return result;
+	}
+
+	/*
+	 * The archives that are fetched on demand and may not exist: the sources
+	 * jars, see trySources(). They are only included with the strict policy,
+	 * the only policy that requires them.
+	 */
+	private List<Archive> onDemandArchives(Collection<Archive> archives) {
+		if (trustedChecksums.getChecksumPolicy() != ChecksumPolicy.STRICT) {
+			return List.of();
+		}
+		return TrustedChecksums.sourcesArchives(archives);
 	}
 
 	/*

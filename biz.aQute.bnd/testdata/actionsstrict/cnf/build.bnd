@@ -16,3 +16,13 @@
 		checksumFile=${.}/pom.checksums; \
 		checksumPolicy=strict-jar-only; \
 		name="Pom"
+
+-plugin.3.PomStrict: \
+	aQute.bnd.repository.maven.pom.provider.BndPomRepository; \
+		releaseUrl="${fileuri;${workspace}/cnf/remote}"; \
+		local="${workspace}/cnf/cache/pomstrictlocal"; \
+		revision="example:printAndExit:1.0.0"; \
+		transitive=false; \
+		checksumFile=${.}/pomstrict.checksums; \
+		checksumPolicy=strict; \
+		name="PomStrict"
