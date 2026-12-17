@@ -41,7 +41,8 @@ reported and `bnd` exits with a non-zero exit code.
 
 | Id | Repositories | Description |
 |----|--------------|-------------|
-| `trusted-checksums.create` | [MavenBndRepository](/plugins/maven), [BndPomRepository](/plugins/pomrepo) | Create (or overwrite) the [trusted checksums file](/plugins/maven#trusted-checksum-verification) of the repository. A `BndPomRepository` must have `checksumFile` configured. |
+| `trusted-checksums.create` | [MavenBndRepository](/plugins/maven), [BndPomRepository](/plugins/pomrepo) | Create or update the [trusted checksums file](/plugins/maven#generating-checksums-file-in-bndtools) of the repository. Checksums of new artifacts are added and those of removed artifacts are removed. Trusted checksums that differ from the artifact are kept and reported as an error. A `BndPomRepository` must have `checksumFile` configured. Also available when the repository failed to initialize because of the trusted checksum verification. |
+| `trusted-checksums.create.force` | [MavenBndRepository](/plugins/maven), [BndPomRepository](/plugins/pomrepo) | Like `trusted-checksums.create`, but also overwrites trusted checksums that differ from the artifact. |
 | `revisions.update.micro` | [MavenBndRepository](/plugins/maven) | Update all revisions in the index to the highest MICRO version. |
 | `revisions.update.minor` | [MavenBndRepository](/plugins/maven) | Update all revisions in the index to the highest MINOR version. |
 | `revisions.update.major` | [MavenBndRepository](/plugins/maven) | Update all revisions in the index to the highest MAJOR version. |
@@ -61,6 +62,7 @@ List the actions of all repositories:
 	     Update Revisions :: To higher MAJOR revision [revisions.update.major]
 	     Convert :: Text <--> pom.xml
 	     Create Trusted Checksums file [trusted-checksums.create]
+	     Create Trusted Checksums file (force: overwrite changed checksums) [trusted-checksums.create.force]
 
 Regenerate the trusted checksums file of all repositories supporting it:
 
@@ -70,3 +72,7 @@ Regenerate the trusted checksums file of a single repository, by id or by label:
 
 	   bnd action -f "Maven Central" trusted-checksums.create
 	   bnd action -f "Maven Central" "Create Trusted Checksums file"
+
+Also overwrite trusted checksums that differ from the artifacts, after verifying that the artifacts are legitimate:
+
+	   bnd action -f "Maven Central" trusted-checksums.create.force
