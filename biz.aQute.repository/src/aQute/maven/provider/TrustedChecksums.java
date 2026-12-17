@@ -6,7 +6,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +18,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import aQute.lib.io.IO;
 import aQute.lib.strings.Strings;
@@ -28,6 +35,10 @@ import aQute.maven.api.IMavenRepo;
  * Helper for handling trusted checksum verification for Maven artifacts
  */
 public final class TrustedChecksums {
+
+	private static final Logger							logger					= LoggerFactory
+		.getLogger(TrustedChecksums.class);
+	private static final String							HEADER					= "# Generated Trusted Checksums for each GAV in the maven index";
 
 	private final File						sidecarFile;
 	private Map<Archive, ArtifactChecksum>	index	= Map.of();
@@ -197,11 +208,11 @@ public final class TrustedChecksums {
 			checksumFile);
 			BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(fos, StandardCharsets.UTF_8))) {
 
-			writer.write("# Generated Trusted Checksums for each GAV in the maven index");
+			writer.write(HEADER);
 			writer.newLine();
 
 			List<Archive> sorted = archives.stream()
-				.sorted(java.util.Comparator.comparing(Archive::toString))
+				.sorted(Comparator.comparing(Archive::toString))
 				.toList();
 
 			for (Archive arch : sorted) {
@@ -212,6 +223,161 @@ public final class TrustedChecksums {
 				writer.newLine();
 			}
 			writer.flush();
+		}
+	}
+
+	/**
+	 * The outcome of
+	 * {@link TrustedChecksums#updateTrustedChecksumFile(IMavenRepo, File, Collection, boolean)}.
+	 *
+	 * @param added archives that had no trusted checksum and were added
+	 * @param removed archives that had a trusted checksum but are no longer in
+	 *            the given archives and were removed
+	 * @param updated archives whose actual checksum differs from their trusted
+	 *            checksum and whose trusted checksum was overwritten. These are
+	 *            snapshots and, when {@code force} was used, all changed
+	 *            archives.
+	 * @param kept archives whose actual checksum differs from their trusted
+	 *            checksum and whose trusted checksum was kept. These archives
+	 *            fail the trusted checksum verification.
+	 * @param failed archives for which no file could be obtained. An existing
+	 *            trusted checksum of such an archive was kept.
+	 */
+	public record UpdateResult(List<Archive> added, List<Archive> removed, List<Archive> updated,
+		List<Archive> kept, List<Archive> failed) {
+
+		@Override
+		public String toString() {
+			return String.format("added=%s, removed=%s, updated=%s, kept=%s, failed=%s", added, removed, updated,
+				kept, failed);
+		}
+	}
+
+	/**
+	 * Create or update the trusted checksums file for the given archives.
+	 * <p>
+	 * Unlike
+	 * {@link #createTrustedChecksumFile(IMavenRepo, File, Collection)}, this
+	 * method keeps the trust in an existing file:
+	 * <ul>
+	 * <li>archives without a trusted checksum are added,</li>
+	 * <li>trusted checksums of archives that are not in {@code archives} are
+	 * removed,</li>
+	 * <li>trusted checksums that differ from the checksum of the actual file
+	 * are <b>kept</b> and reported in {@link UpdateResult#kept()}, unless
+	 * {@code force} is {@code true} or the archive is a snapshot. Then they are
+	 * overwritten and reported in {@link UpdateResult#updated()}.</li>
+	 * </ul>
+	 * The files are obtained with {@link IMavenRepo#get(Archive)}, so missing
+	 * files are downloaded. The {@code repo} must therefore not verify the
+	 * trusted checksums itself, otherwise this method fails for exactly the
+	 * archives it should handle. The hash type of an existing entry is
+	 * retained, new entries use {@code sha1}. The file is only written when
+	 * its content changes.
+	 *
+	 * @param repo the repository to obtain the files from, must not verify
+	 *            trusted checksums
+	 * @param checksumFile the trusted checksums file
+	 * @param archives the archives that must be in the file
+	 * @param force overwrite trusted checksums that differ from the actual
+	 *            files
+	 * @return the outcome
+	 * @throws Exception if the file cannot be read or written
+	 */
+	public static UpdateResult updateTrustedChecksumFile(IMavenRepo repo, File checksumFile,
+		Collection<Archive> archives, boolean force) throws Exception {
+		Objects.requireNonNull(repo, "repo");
+		Objects.requireNonNull(checksumFile, "checksumFile");
+		Objects.requireNonNull(archives, "archives");
+
+		if (checksumFile.isDirectory()) {
+			throw new IllegalArgumentException("Trusted Checksum file must not be a directory: " + checksumFile);
+		}
+
+		String oldContent = checksumFile.isFile() ? IO.collect(checksumFile) : null;
+		Map<Archive, ArtifactChecksum> trusted = new LinkedHashMap<>();
+		if (oldContent != null) {
+			read(oldContent).forEach(acs -> trusted.putIfAbsent(acs.archive(), acs));
+		}
+
+		List<Archive> sorted = archives.stream()
+			.distinct()
+			.sorted(Comparator.comparing(Archive::toString))
+			.toList();
+
+		List<Archive> added = new ArrayList<>();
+		List<Archive> updated = new ArrayList<>();
+		List<Archive> kept = new ArrayList<>();
+		List<Archive> failed = new ArrayList<>();
+		List<ArtifactChecksum> result = new ArrayList<>();
+
+		for (Archive archive : sorted) {
+			ArtifactChecksum old = trusted.get(archive);
+			File file = getFile(repo, archive);
+			if (file == null) {
+				failed.add(archive);
+				if (old != null) {
+					result.add(old);
+				}
+				continue;
+			}
+			String hashType = old != null ? old.hashType() : "sha1";
+			String hash = computeHash(file, hashType);
+			if (old == null) {
+				added.add(archive);
+				result.add(new ArtifactChecksum(archive, hashType, hash));
+			} else if (old.hash()
+				.equalsIgnoreCase(hash)) {
+				result.add(old);
+			} else if (force || archive.isSnapshot()) {
+				// snapshots are mutable, their checksum is expected to change
+				updated.add(archive);
+				result.add(new ArtifactChecksum(archive, hashType, hash));
+			} else {
+				kept.add(archive);
+				result.add(old);
+			}
+		}
+
+		Set<Archive> wanted = new HashSet<>(sorted);
+		List<Archive> removed = trusted.keySet()
+			.stream()
+			.filter(archive -> !wanted.contains(archive))
+			.sorted(Comparator.comparing(Archive::toString))
+			.toList();
+
+		StringBuilder sb = new StringBuilder();
+		sb.append(HEADER)
+			.append('\n');
+		for (ArtifactChecksum acs : result) {
+			sb.append(acs.archive())
+				.append('=')
+				.append(acs.hashType())
+				.append(':')
+				.append(acs.hash())
+				.append('\n');
+		}
+		String newContent = sb.toString();
+		if (!newContent.equals(oldContent)) {
+			File parent = checksumFile.getAbsoluteFile()
+				.getParentFile();
+			if (parent != null) {
+				IO.mkdirs(parent);
+			}
+			IO.store(newContent, checksumFile);
+		}
+		return new UpdateResult(List.copyOf(added), removed, List.copyOf(updated), List.copyOf(kept),
+			List.copyOf(failed));
+	}
+
+	private static File getFile(IMavenRepo repo, Archive archive) {
+		try {
+			File file = repo.get(archive)
+				.getValue();
+			return (file != null && file.isFile()) ? file : null;
+		} catch (Exception e) {
+			logger.debug("Failed to get {} for the trusted checksums file", archive, e);
+			return null;
 		}
 	}
 

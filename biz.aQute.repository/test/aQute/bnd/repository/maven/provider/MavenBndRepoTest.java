@@ -1,6 +1,7 @@
 package aQute.bnd.repository.maven.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -47,6 +48,7 @@ import aQute.bnd.osgi.resource.ResourceUtils;
 import aQute.bnd.osgi.resource.ResourceUtils.IdentityCapability;
 import aQute.bnd.repository.maven.helpers.MavenRepoTestHelper;
 import aQute.bnd.repository.maven.pom.provider.PomRepositoryTest;
+import aQute.bnd.repository.maven.util.RepoActionsUtil;
 import aQute.bnd.service.IdentifiedAction;
 import aQute.bnd.service.RepositoryPlugin.PutOptions;
 import aQute.bnd.service.RepositoryPlugin.PutResult;
@@ -66,6 +68,8 @@ import aQute.maven.api.Revision;
 import aQute.maven.provider.FakeNexus;
 import aQute.maven.provider.MavenRepository;
 import aQute.maven.provider.POM;
+import aQute.maven.provider.TrustedChecksums.TrustedChecksumException;
+import aQute.maven.provider.TrustedChecksums.UpdateResult;
 
 /*
  * Create a remote and local repository with a lot of bad stuff. The repo contains:
@@ -1579,11 +1583,35 @@ public class MavenBndRepoTest {
 			.toString());
 		map.put("checksumFile", trustedChecksumsFileFailing.toString());
 		config(map);
-		File file = repo.get("commons-cli:commons-cli", new Version("1.0"), null);
-		assertNull(file);
 
-		File file2 = repo.get("commons-cli:commons-cli", new Version("1.2"), null);
-		assertNull(file2);
+		// the artifacts are not in the local repository yet, the trusted
+		// checksum mismatch of the download must fail init
+		assertThatThrownBy(() -> repo.get("commons-cli:commons-cli", new Version("1.0"), null))
+			.isInstanceOf(IllegalStateException.class)
+			.hasMessageContaining("Invalid content checksum");
+		assertThat(repo.getStatus()).contains("Invalid content checksum");
+
+		// the mismatching downloads were deleted
+		assertThat(new File(local, "commons-cli/commons-cli/1.0/commons-cli-1.0.jar")).doesNotExist();
+		assertThat(new File(local, "commons-cli/commons-cli/1.2/commons-cli-1.2.jar")).doesNotExist();
+	}
+
+	@Test
+	public void testTrustedChecksumMismatchIsReportedOnEveryInit() throws Exception {
+		// the first init fails on the local files and deletes them, a later
+		// init downloads them again and must fail as well
+		downloadIndexArchives();
+		Map<String, String> map = remoteConfig();
+		map.put("checksumFile", trustedChecksumsFileFailing.toString());
+		for (int i = 0; i < 3; i++) {
+			config(map);
+			assertThat(repo.actions()).as("init %s", i)
+				.hasSize(2);
+			assertThat(repo.getStatus()).as("init %s", i)
+				.contains("Invalid content checksum");
+			IO.close(repo);
+			IO.close(domain);
+		}
 	}
 
 	@Test
@@ -1606,4 +1634,112 @@ public class MavenBndRepoTest {
 		assertThat(IdentifiedAction.idOf(actions.get("Convert :: Text <--> pom.xml"))).isNull();
 	}
 
+
+	private Map<String, String> remoteConfig() {
+		Map<String, String> map = new HashMap<>();
+		map.put("releaseUrl", remote.toURI()
+			.toString());
+		return map;
+	}
+
+	private void downloadIndexArchives() throws Exception {
+		config(remoteConfig());
+		assertThat(repo.get("commons-cli:commons-cli", new Version("1.0"), null)).isFile();
+		assertThat(repo.get("commons-cli:commons-cli", new Version("1.2"), null)).isFile();
+		assertThat(repo.get("org.osgi.dto", DTO_VERSION, null)).isFile();
+		IO.close(repo);
+		IO.close(domain);
+	}
+
+	@Test
+	public void testTrustedChecksumsActionsAfterStrictInitFailure() throws Exception {
+		// init only fails when the artifacts are already in the local repo
+		downloadIndexArchives();
+
+		Map<String, String> map = remoteConfig();
+		map.put("checksumFile", trustedChecksumsFile.toString());
+		map.put("checksumPolicy", "strict");
+		config(map);
+
+		// the checksums file lacks entries for some archives of the index
+		// only the trusted checksums actions are offered
+		Map<String, Runnable> actions = repo.actions();
+		assertThat(repo.getStatus()).contains("Strict checksum policy");
+		assertThatThrownBy(() -> repo.get("commons-cli:commons-cli", new Version("1.0"), null))
+			.hasMessageContaining("Strict checksum policy");
+
+		assertThat(actions).containsOnlyKeys(RepoActions.TRUSTED_CHECKSUMS_LABEL,
+			RepoActions.TRUSTED_CHECKSUMS_LABEL + RepoActionsUtil.FORCE_LABEL_SUFFIX);
+		assertThat(IdentifiedAction.idOf(actions.get(RepoActions.TRUSTED_CHECKSUMS_LABEL)))
+			.isEqualTo(IdentifiedAction.TRUSTED_CHECKSUMS_CREATE);
+		assertThat(IdentifiedAction
+			.idOf(actions.get(RepoActions.TRUSTED_CHECKSUMS_LABEL + RepoActionsUtil.FORCE_LABEL_SUFFIX)))
+			.isEqualTo(IdentifiedAction.TRUSTED_CHECKSUMS_CREATE_FORCE);
+
+		actions.get(RepoActions.TRUSTED_CHECKSUMS_LABEL)
+			.run();
+
+		// the existing entries are unchanged, the missing ones were added
+		String checksums = IO.collect(trustedChecksumsFile);
+		assertThat(checksums)
+			.contains("commons-cli:commons-cli:1.0=sha1:6dac9733315224fc562f6268df58e92d65fd0137")
+			.contains("commons-cli:commons-cli:1.2=sha1:2bf96b7aa8b611c177d329452af1dc933e14501c")
+			.contains("org.osgi:org.osgi.dto:1.0.0=sha1:");
+
+		// the repository was initialized again with the new checksums file
+		assertThat(repo.getStatus()).isNull();
+		assertThat(repo.get("commons-cli:commons-cli", new Version("1.0"), null)).isFile();
+		assertThat(repo.get("org.osgi.dto", DTO_VERSION, null)).isFile();
+		assertThat(repo.actions()).containsKey("Update Revisions :: To higher MICRO revision");
+	}
+
+	@Test
+	public void testTrustedChecksumsChangedChecksumsAreKeptUnlessForced() throws Exception {
+		// init only fails when the artifacts are already in the local repo
+		downloadIndexArchives();
+
+		Map<String, String> map = remoteConfig();
+		map.put("checksumFile", trustedChecksumsFileFailing.toString());
+		config(map);
+
+		// a trusted checksum mismatch makes init fail, also in lenient mode
+		assertThat(repo.actions()).hasSize(2);
+		assertThat(repo.getStatus()).contains("Invalid content checksum");
+
+		assertThatThrownBy(() -> repo.createTrustedChecksumsFile(false)).isInstanceOf(TrustedChecksumException.class)
+			.hasMessageContaining("commons-cli:commons-cli:1.0")
+			.hasMessageContaining(IdentifiedAction.TRUSTED_CHECKSUMS_CREATE_FORCE);
+
+		// the changed checksums were kept, new entries added
+		assertThat(IO.collect(trustedChecksumsFileFailing)).contains("commons-cli:commons-cli:1.0=sha1:should_fail")
+			.contains("commons-cli:commons-cli:1.2=sha1:should_fail")
+			.contains("org.osgi:org.osgi.dto:1.0.0=sha1:");
+		assertThat(repo.getStatus()).contains("Invalid content checksum");
+
+		UpdateResult result = repo.createTrustedChecksumsFile(true);
+		assertThat(result.kept()).isEmpty();
+		assertThat(result.updated()).contains(Archive.valueOf("commons-cli:commons-cli:1.0"),
+			Archive.valueOf("commons-cli:commons-cli:1.2"));
+
+		assertThat(IO.collect(trustedChecksumsFileFailing))
+			.containsIgnoringCase("commons-cli:commons-cli:1.0=sha1:6dac9733315224fc562f6268df58e92d65fd0137")
+			.doesNotContain("should_fail");
+		assertThat(repo.getStatus()).isNull();
+		assertThat(repo.get("commons-cli:commons-cli", new Version("1.0"), null)).isFile();
+	}
+
+	@Test
+	public void testTrustedChecksumsUpdateOnInitializedRepo() throws Exception {
+		Map<String, String> map = remoteConfig();
+		map.put("checksumFile", trustedChecksumsFile.toString());
+		config(map);
+		assertThat(repo.get("commons-cli:commons-cli", new Version("1.0"), null)).isFile();
+		assertThat(repo.getStatus()).isNull();
+
+		UpdateResult result = repo.createTrustedChecksumsFile(false);
+		assertThat(result.kept()).isEmpty();
+		assertThat(result.added()).contains(Archive.valueOf("org.osgi:org.osgi.dto:1.0.0"));
+		assertThat(repo.getStatus()).isNull();
+		assertThat(repo.get("commons-cli:commons-cli", new Version("1.2"), null)).isFile();
+	}
 }

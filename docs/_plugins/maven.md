@@ -273,13 +273,22 @@ The `checksumRecord` configuration option enables automatic generation of the tr
 - Only artifacts that have been downloaded to the local repository can have their checksums recorded
 - Remote-only artifacts (not yet downloaded) are skipped during recording
 - The generated file uses SHA-1 by default (matching the format created by the IDE's "Create Trusted Checksums file" action)
-- If the checksum file already exists, it will be **overwritten** with the current state
+- If the checksum file already exists, it will be **overwritten** with the current state. In contrast, the "Create Trusted Checksums file" action keeps changed trusted checksums unless forced, see below.
 - **Best practice:** Leave `checksumRecord=false` in standard CI builds. Enable it only when you intend to update and review the checksum file before committing.
 - To use recorded checksums for verification on subsequent builds, ensure `checksumFile` is configured or the default `.checksums` sidecar is in place
 
 ### Generating checksums file in Bndtools
 
-Additionally the Bndtools Eclipse Plugin provides a context menu action on the repository to generate the checksum file automatically. Right-click the repository entry and choose "Create Trusted Checksums file". This computes a `sha1` checksum for every artifact currently in the index and writes the result to the default sidecar location (`<index>.checksums`).
+Additionally the Bndtools Eclipse Plugin provides a context menu action on the repository to generate or update the checksum file. Right-click the repository entry and choose "Create Trusted Checksums file". This reads the index, downloads missing artifacts and writes the trusted checksums file (by default `<index>.checksums`):
+
+- Artifacts without a trusted checksum are added with a `sha1` checksum.
+- Trusted checksums of artifacts that are no longer in the index are removed.
+- Trusted checksums that match the artifact are kept unchanged, including their hash type.
+- Trusted checksums that **differ** from the artifact are **kept** and an error is reported. The same GAV with different content can mean that an artifact was tampered with. SNAPSHOT versions are mutable, so their changed checksums are updated.
+
+Once you have verified that the changed artifacts are legitimate, choose "Create Trusted Checksums file (force: overwrite changed checksums)" to overwrite the changed trusted checksums as well.
+
+The actions also work when the repository fails to initialize because of the trusted checksum verification, e.g. with `checksumPolicy=strict` after a new version was added to the index. In that case the repository only offers these actions. After the file was written, the repository is initialized again. There is no need to temporarily switch to `checksumPolicy=lenient`.
 
 ### Generating checksums file from the command line
 
@@ -288,7 +297,9 @@ Without Eclipse, e.g. in CI or Gradle-only builds, the same action can be run wi
 	bnd action trusted-checksums.create
 	bnd action -f "<repo name>" trusted-checksums.create
 
-The first form regenerates the trusted checksums file of all repositories supporting it, the second form only of the repository with the given name.
+The first form updates the trusted checksums file of all repositories supporting it, the second form only of the repository with the given name. Use the action id `trusted-checksums.create.force` to also overwrite trusted checksums that differ from the artifacts:
+
+	bnd action -f "<repo name>" trusted-checksums.create.force
 
 After generating the file, review it and commit it to version control alongside your index file. This ensures that everyone on your team (and CI) uses the same trusted checksums.
 

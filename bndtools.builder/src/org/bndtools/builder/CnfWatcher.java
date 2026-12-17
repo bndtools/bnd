@@ -74,6 +74,13 @@ public class CnfWatcher implements IResourceChangeListener {
 					@Override
 					public IStatus runInWorkspace(IProgressMonitor arg0) throws CoreException {
 						try {
+							// Drop the errors/warnings of the previous state,
+							// e.g. of a repository that failed to initialize.
+							// Otherwise they would become markers now, after
+							// the change that may have fixed them. Errors that
+							// still apply are reported again when they occur,
+							// e.g. when the repository is initialized again.
+							workspace.clear();
 							workspace.refresh();
 							Central.applyRebuildTriggerPolicy(workspace);
 							BndtoolsBuilder.dirty.addAll(allProjects);

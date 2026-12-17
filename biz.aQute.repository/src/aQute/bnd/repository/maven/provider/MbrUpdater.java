@@ -140,8 +140,8 @@ public class MbrUpdater {
 		repo.index.convertTextXml();
 	}
 
-	void createTrustedChecksumsFile() throws Exception {
-		repo.createTrustedChecksumsFile();
+	void createTrustedChecksumsFile(boolean force) throws Exception {
+		repo.createTrustedChecksumsFile(force);
 	}
 
 	private String format(MultiMap<Archive, MavenVersion> overlap) {

@@ -2,7 +2,6 @@ package aQute.bnd.repository.maven.provider;
 
 import static aQute.bnd.osgi.Constants.BSN_SOURCE_SUFFIX;
 import static aQute.bnd.service.tags.Tags.parse;
-import static aQute.maven.provider.TrustedChecksums.createTrustedChecksumFile;
 
 import java.io.Closeable;
 import java.io.File;
@@ -65,6 +64,7 @@ import aQute.bnd.osgi.resource.ResourceUtils;
 import aQute.bnd.repository.maven.provider.ReleaseDTO.ExtraDTO;
 import aQute.bnd.repository.maven.provider.ReleaseDTO.JavadocPackages;
 import aQute.bnd.repository.maven.provider.ReleaseDTO.ReleaseType;
+import aQute.bnd.repository.maven.util.RepoActionsUtil;
 import aQute.bnd.service.Actionable;
 import aQute.bnd.service.Plugin;
 import aQute.bnd.service.Refreshable;
@@ -94,6 +94,8 @@ import aQute.maven.provider.MavenBackingRepository;
 import aQute.maven.provider.MavenRepository;
 import aQute.maven.provider.PomGenerator;
 import aQute.maven.provider.TrustedChecksums;
+import aQute.maven.provider.TrustedChecksums.TrustedChecksumException;
+import aQute.maven.provider.TrustedChecksums.UpdateResult;
 import aQute.service.reporter.Reporter;
 
 /**
@@ -740,20 +742,8 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 			}
 			storageMvn.setTrustedChecksums(trustedChecksums);
 
-			Processor domain = (registry != null) ? registry.getPlugin(Processor.class) : null;
-			String source = configuration.source();
-			if (source != null) {
-				source = source.replaceAll("(\\s|,|;|\n|\r)+", "\n");
-			}
-			Set<String> multi = Strings.splitAsStream(configuration.multi())
-				.collect(Sets.toSet());
-			File indexLock = workspace.map(ws -> new File(ws.getBuildDir(),
-				"cache/locks/" + indexFile.getName() + "-" + Integer.toHexString(indexFile.getAbsolutePath()
-					.hashCode()) + ".lock"))
-				.orElseGet(() -> new File(indexFile.getPath() + ".lock"));
 			// Set the index only after it completes opening
-			IndexFile newIndex = new IndexFile(domain, reporter, indexFile, indexLock, source, storage,
-				client.promiseFactory(), multi);
+			IndexFile newIndex = newIndexFile(indexFile, storage);
 			newIndex.open();
 			this.index = newIndex;
 
@@ -789,6 +779,25 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 			reporter.exception(e, "Init for MavenBndRepository failed %s, %s", status, configuration);
 			return false;
 		}
+	}
+
+	private synchronized boolean canCreateTrustedChecksumsFile() {
+		return storage != null && trustedChecksums != null && trustedChecksums.getFile() != null;
+	}
+
+	private IndexFile newIndexFile(File indexFile, IMavenRepo repo) throws Exception {
+		Processor domain = (registry != null) ? registry.getPlugin(Processor.class) : null;
+		String source = configuration.source();
+		if (source != null) {
+			source = source.replaceAll("(\\s|,|;|\n|\r)+", "\n");
+		}
+		Set<String> multi = Strings.splitAsStream(configuration.multi())
+			.collect(Sets.toSet());
+		File indexLock = workspace.map(ws -> new File(ws.getBuildDir(),
+			"cache/locks/" + indexFile.getName() + "-" + Integer.toHexString(indexFile.getAbsolutePath()
+				.hashCode()) + ".lock"))
+			.orElseGet(() -> new File(indexFile.getPath() + ".lock"));
+		return new IndexFile(domain, reporter, indexFile, indexLock, source, repo, client.promiseFactory(), multi);
 	}
 
 	private TrustedChecksums loadTrustedChecksumFile(File indexFile) {
@@ -926,8 +935,14 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 
 	@Override
 	public Map<String, Runnable> actions(Object... target) throws Exception {
-		if (!init())
+		if (!init()) {
+			// Offer to (re)create the trusted checksums file since that can
+			// fix an init failure because of a trusted checksum mismatch
+			if (target.length == 0 && canCreateTrustedChecksumsFile()) {
+				return actions.getTrustedChecksumsActions();
+			}
 			return Collections.emptyMap();
+		}
 
 		switch (target.length) {
 			case 0 :
@@ -1193,13 +1208,77 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 		return client;
 	}
 
-	void createTrustedChecksumsFile() {
-		try {
-			createTrustedChecksumFile(storage, trustedChecksums.getFile(), index.archives.keySet());
-		} catch (Exception e) {
-			throw Exceptions.duck(e);
+	/**
+	 * Create or update the trusted checksums file from the index file, see
+	 * {@link TrustedChecksums#updateTrustedChecksumFile(IMavenRepo, File, java.util.Collection, boolean)}.
+	 * <p>
+	 * This also works when the repository failed to initialize because of a
+	 * trusted checksum verification failure: the index is read again with a
+	 * repository that does not verify the trusted checksums and missing
+	 * artifacts are downloaded. Afterwards the repository is initialized
+	 * again with the new trusted checksums file.
+	 *
+	 * @param force overwrite trusted checksums that differ from the actual
+	 *            artifacts
+	 * @return the outcome
+	 * @throws TrustedChecksumException if changed trusted checksums were kept
+	 */
+	UpdateResult createTrustedChecksumsFile(boolean force) throws Exception {
+		File file;
+		IMavenRepo unverified;
+		synchronized (this) {
+			init(); // may fail, e.g. because of a trusted checksum mismatch
+			if (storage == null || trustedChecksums == null || trustedChecksums.getFile() == null) {
+				throw new IllegalStateException(
+					String.format("Repository %s cannot create a trusted checksums file: %s", name, status));
+			}
+			file = trustedChecksums.getFile();
+			unverified = new MavenRepository(localRepo, name, storage.getReleaseRepositories(),
+				storage.getSnapshotRepositories(), client.promiseFactory()
+					.executor(),
+				reporter);
 		}
 
+		IndexFile unverifiedIndex = newIndexFile(getIndexFile(), unverified);
+		unverifiedIndex.open();
+		UpdateResult result = TrustedChecksums.updateTrustedChecksumFile(unverified, file,
+			unverifiedIndex.getArchives(), force);
+		logger.info("Repository {}: updated trusted checksums file {}: {}", name, file, result);
+
+		reloadTrustedChecksums(result);
+		RepoActionsUtil.reportTrustedChecksumsUpdate(reporter, name, file, result);
+		return result;
+	}
+
+	/*
+	 * Reload the trusted checksums and the index. If the repository failed to
+	 * initialize, initialize it again.
+	 */
+	private synchronized void reloadTrustedChecksums(UpdateResult result) throws Exception {
+		if (open.get() != null) {
+			return; // closed
+		}
+		trustedChecksums.open();
+		try {
+			if (index != null) {
+				index.open();
+			} else {
+				status = null;
+				inited = false;
+				if (!init() && result.kept()
+					.isEmpty()) {
+					throw new IllegalStateException(String.format(
+						"Repository %s still fails to initialize after updating the trusted checksums file %s: %s",
+						name, trustedChecksums.getFile(), status));
+				}
+			}
+		} catch (TrustedChecksumException e) {
+			// expected if changed trusted checksums were kept
+			if (result.kept()
+				.isEmpty()) {
+				throw e;
+			}
+		}
 	}
 
 }

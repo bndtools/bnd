@@ -23,10 +23,20 @@ import static java.util.Objects.requireNonNull;
 public record IdentifiedAction(String id, Runnable action) implements Runnable {
 
 	/**
-	 * Well known id for the action that creates (or overwrites) the trusted
-	 * checksums file of a repository.
+	 * Well known id for the action that creates or updates the trusted
+	 * checksums file of a repository. Checksums of new artifacts are added and
+	 * checksums of artifacts no longer in the repository are removed. Trusted
+	 * checksums that differ from the actual artifact are kept and reported.
 	 */
-	public static final String TRUSTED_CHECKSUMS_CREATE = "trusted-checksums.create";
+	public static final String	TRUSTED_CHECKSUMS_CREATE		= "trusted-checksums.create";
+
+	/**
+	 * Well known id for the action that creates or updates the trusted
+	 * checksums file of a repository like {@link #TRUSTED_CHECKSUMS_CREATE}
+	 * but also overwrites trusted checksums that differ from the actual
+	 * artifact.
+	 */
+	public static final String	TRUSTED_CHECKSUMS_CREATE_FORCE	= "trusted-checksums.create.force";
 
 	public IdentifiedAction {
 		requireNonNull(id, "id");

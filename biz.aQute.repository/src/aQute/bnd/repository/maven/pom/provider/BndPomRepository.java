@@ -27,6 +27,8 @@ import java.util.stream.Collectors;
 import org.osgi.resource.Capability;
 import org.osgi.resource.Requirement;
 import org.osgi.util.promise.Promise;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import aQute.bnd.annotation.plugin.BndPlugin;
 import aQute.bnd.build.Workspace;
@@ -41,7 +43,6 @@ import aQute.bnd.osgi.repository.BridgeRepository.ResourceInfo;
 import aQute.bnd.osgi.resource.ResourceUtils;
 import aQute.bnd.repository.maven.util.RepoActionsUtil;
 import aQute.bnd.service.Actionable;
-import aQute.bnd.service.IdentifiedAction;
 import aQute.bnd.service.Plugin;
 import aQute.bnd.service.Refreshable;
 import aQute.bnd.service.Registry;
@@ -60,6 +61,8 @@ import aQute.maven.api.Archive;
 import aQute.maven.provider.MavenBackingRepository;
 import aQute.maven.provider.MavenRepository;
 import aQute.maven.provider.TrustedChecksums;
+import aQute.maven.provider.TrustedChecksums.TrustedChecksumException;
+import aQute.maven.provider.TrustedChecksums.UpdateResult;
 import aQute.service.reporter.Reporter;
 
 /**
@@ -70,8 +73,9 @@ public class BndPomRepository extends BaseRepository
 	implements Plugin, RegistryPlugin, RepositoryPlugin, Refreshable, Actionable, Closeable, Prepare {
 	private static final String	MAVEN_REPO_LOCAL	= System.getProperty("maven.repo.local", "~/.m2/repository");
 	private static final int	DEFAULT_POLL_TIME	= 300;
+	private static final Logger	logger				= LoggerFactory.getLogger(BndPomRepository.class);
 
-	private final Memoize<Promise<Boolean>>	prepared;
+	private volatile Memoize<Promise<Boolean>>	prepared;
 
 	private PomConfiguration	configuration;
 	private Registry			registry;
@@ -88,6 +92,8 @@ public class BndPomRepository extends BaseRepository
 	private ScheduledFuture<?>	pomPoller;
 	private String				status;
 	private TrustedChecksums				trustedChecksums;
+
+	static final String						TRUSTED_CHECKSUMS_LABEL	= "Generate Trusted Checksums File";
 
 	public BndPomRepository() {
 		prepared = Memoize.supplier(this::preparePromise);
@@ -491,6 +497,14 @@ public class BndPomRepository extends BaseRepository
 	@Override
 	public Map<String, Runnable> actions(Object... target) throws Exception {
 		if (!init()) {
+			// Offer to (re)create the trusted checksums file since that can
+			// fix an init failure because of a trusted checksum mismatch
+			if (target.length == 0 && canCreateTrustedChecksumsFile()) {
+				Map<String, Runnable> menu = new TreeMap<>();
+				RepoActionsUtil.addTrustedChecksumsActions(menu, TRUSTED_CHECKSUMS_LABEL,
+					this::createTrustedChecksumsFile);
+				return menu;
+			}
 			return Collections.emptyMap();
 		}
 		Clipboard cb = registry.getPlugin(Clipboard.class);
@@ -506,8 +520,7 @@ public class BndPomRepository extends BaseRepository
 			});
 		}
 
-		menu.put("Generate Trusted Checksums File",
-			new IdentifiedAction(IdentifiedAction.TRUSTED_CHECKSUMS_CREATE, this::createTrustedChecksumsFile));
+		RepoActionsUtil.addTrustedChecksumsActions(menu, TRUSTED_CHECKSUMS_LABEL, this::createTrustedChecksumsFile);
 
 		if (target.length == 2) {
 			// Revision Action: 0 = bns, 1 = version
@@ -530,28 +543,99 @@ public class BndPomRepository extends BaseRepository
 	}
 
 
+	private boolean canCreateTrustedChecksumsFile() {
+		return storage != null && trustedChecksums != null && trustedChecksums.getFile() != null
+			&& (pomFiles != null || archives != null);
+	}
+
 	/**
-	 * Create (or overwrite) the trusted checksums file for all archives of this
-	 * repository.
+	 * Create or update the trusted checksums file for all archives of this
+	 * repository, see
+	 * {@link TrustedChecksums#updateTrustedChecksumFile(aQute.maven.api.IMavenRepo, File, Collection, boolean)}.
+	 * <p>
+	 * This also works when the repository failed to initialize because of a
+	 * trusted checksum verification failure: the poms are traversed again with
+	 * a repository that does not verify the trusted checksums and missing
+	 * artifacts are downloaded. Afterwards the repository is initialized again
+	 * with the new trusted checksums file.
 	 *
+	 * @param force overwrite trusted checksums that differ from the actual
+	 *            artifacts
+	 * @return the outcome
 	 * @throws IllegalStateException if no {@code checksumFile} is configured or
 	 *             the repository is not based on a pom
+	 * @throws TrustedChecksumException if changed trusted checksums were kept
 	 */
-	void createTrustedChecksumsFile() {
-		File file = trustedChecksums.getFile();
+	UpdateResult createTrustedChecksumsFile(boolean force) throws Exception {
+		init(); // may fail, e.g. because of a trusted checksum mismatch
+
+		File file = trustedChecksums != null ? trustedChecksums.getFile() : null;
 		if (file == null) {
 			throw new IllegalStateException(String.format(
 				"Repository %s has no 'checksumFile' configured, cannot create a trusted checksums file", getName()));
 		}
-		if (!(repoImpl instanceof PomRepository pr)) {
+		if (pomFiles == null && archives == null) {
 			throw new IllegalStateException(String.format(
 				"Repository %s is not based on pom files or archives, cannot create a trusted checksums file",
 				getName()));
 		}
+		MavenRepository verified = storage;
+		if (verified == null) {
+			throw new IllegalStateException(
+				String.format("Repository %s cannot create a trusted checksums file: %s", getName(), status));
+		}
+
+		HttpClient client = registry.getPlugin(HttpClient.class);
+		MavenRepository unverified = new MavenRepository(localRepo, name, verified.getReleaseRepositories(),
+			verified.getSnapshotRepositories(), client.promiseFactory()
+				.executor(),
+			reporter);
+
+		UpdateResult result;
+		File location = File.createTempFile("trusted-checksums-", ".xml");
 		try {
-			TrustedChecksums.createTrustedChecksumFile(storage, file, pr.archives);
+			PomRepository pr = new PomRepository(unverified, client, location, configuration.transitive(true),
+				configuration.dependencyManagement(false));
+			if (pomFiles != null) {
+				pr.uris(pomFiles);
+			} else {
+				pr.archives(archives);
+			}
+			result = TrustedChecksums.updateTrustedChecksumFile(unverified, file, pr.archives, force);
+		} finally {
+			IO.delete(location);
+		}
+		logger.info("Repository {}: updated trusted checksums file {}: {}", name, file, result);
+
+		reloadTrustedChecksums(result);
+		RepoActionsUtil.reportTrustedChecksumsUpdate(reporter, name, file, result);
+		return result;
+	}
+
+	/*
+	 * Reload the trusted checksums and the repository. If the repository
+	 * failed to initialize, initialize it again.
+	 */
+	private synchronized void reloadTrustedChecksums(UpdateResult result) throws Exception {
+		trustedChecksums.open();
+		try {
+			if (bridge != null) {
+				refresh();
+			} else {
+				status = null;
+				prepared = Memoize.supplier(this::preparePromise);
+				if (!init()) {
+					throw new IllegalStateException(String.format(
+						"Repository %s still fails to initialize after updating the trusted checksums file %s: %s",
+						name, trustedChecksums.getFile(), status));
+				}
+			}
 		} catch (Exception e) {
-			throw Exceptions.duck(e);
+			// expected if changed trusted checksums were kept
+			if (result.kept()
+				.isEmpty()) {
+				throw e;
+			}
 		}
 	}
 
