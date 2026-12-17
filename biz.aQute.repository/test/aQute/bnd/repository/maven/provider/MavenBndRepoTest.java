@@ -1635,6 +1635,15 @@ public class MavenBndRepoTest {
 	}
 
 
+	/*
+	 * An index without the snapshots of the test data, whose jar is empty, so
+	 * that the status of the repository does not depend on the timing of its
+	 * download.
+	 */
+	private void storeStableIndex() throws IOException {
+		IO.store("commons-cli:commons-cli:1.0\ncommons-cli:commons-cli:1.2\norg.osgi:org.osgi.dto:1.0.0\n", index);
+	}
+
 	private Map<String, String> remoteConfig() {
 		Map<String, String> map = new HashMap<>();
 		map.put("releaseUrl", remote.toURI()
@@ -1691,6 +1700,112 @@ public class MavenBndRepoTest {
 		assertThat(repo.get("commons-cli:commons-cli", new Version("1.0"), null)).isFile();
 		assertThat(repo.get("org.osgi.dto", DTO_VERSION, null)).isFile();
 		assertThat(repo.actions()).containsKey("Update Revisions :: To higher MICRO revision");
+	}
+
+	@Test
+	public void testStrictTrustedChecksumsRecordOnDemandArchives() throws Exception {
+		storeStableIndex();
+		Map<String, String> map = remoteConfig();
+		File checksums = IO.getFile(tmp, "strict.checksums");
+		map.put("checksumFile", checksums.toString());
+		map.put("checksumPolicy", "strict");
+		config(map);
+
+		UpdateResult result = repo.createTrustedChecksumsFile(false);
+
+		// the sources jars that exist and the poms are recorded, a missing
+		// sources jar is no error
+		assertThat(result.failed()).doesNotContain(Archive.valueOf("commons-cli:commons-cli:jar:sources:1.0"));
+		assertThat(IO.collect(checksums)).contains("commons-cli:commons-cli:1.0=sha1:")
+			.contains("commons-cli:commons-cli:jar:sources:1.2=sha1:")
+			.contains("org.osgi:org.osgi.dto:jar:sources:1.0.0=sha1:")
+			.doesNotContain("commons-cli:commons-cli:jar:sources:1.0=")
+			.contains("commons-cli:commons-cli:pom:1.0=sha1:")
+			.contains("commons-cli:commons-cli:pom:1.2=sha1:");
+		assertThat(repo.getStatus()).isNull();
+
+		// the on demand archives can be obtained under the strict policy
+		assertThat(repo.get("org.osgi.dto.source", DTO_VERSION, null)).isFile();
+		assertThat(repo.storage.getPom(Archive.valueOf("commons-cli:commons-cli:1.2").revision)).isNotNull();
+	}
+
+	@Test
+	public void testStrictJarOnlyTrustedChecksumsDoNotRecordOnDemandArchives() throws Exception {
+		storeStableIndex();
+		Map<String, String> map = remoteConfig();
+		File checksums = IO.getFile(tmp, "strict-jar-only.checksums");
+		map.put("checksumFile", checksums.toString());
+		map.put("checksumPolicy", "strict-jar-only");
+		config(map);
+
+		repo.createTrustedChecksumsFile(false);
+
+		assertThat(IO.collect(checksums)).contains("commons-cli:commons-cli:1.0=sha1:")
+			.doesNotContain(":sources:")
+			.doesNotContain(":pom:");
+		assertThat(repo.getStatus()).isNull();
+		assertThat(repo.get("org.osgi.dto.source", DTO_VERSION, null)).isFile();
+	}
+
+	@Test
+	public void testStrictTrustedChecksumsWithMulti() throws Exception {
+		IO.copy(IO.getFile("testresources/mavenrepo3"), remote);
+		IO.copy(IO.getFile("testresources/mavenrepo3/index.maven"), index);
+		File checksums = IO.getFile(tmp, "multi.checksums");
+		Map<String, String> map = remoteConfig();
+		map.put("index", index.getAbsolutePath());
+		map.put("multi", "zip");
+		map.put("checksumFile", checksums.toString());
+		map.put("checksumPolicy", "strict");
+		Processor domain = new Processor();
+		domain.setProperty("multi_version", "1.0.0");
+		HttpClient client = new HttpClient();
+		client.setRegistry(domain);
+		domain.addBasicPlugin(client);
+		config(domain, map);
+
+		repo.createTrustedChecksumsFile(false);
+		assertThat(IO.collect(checksums)).contains("group:artifact:zip:1.0.0=sha1:")
+			.contains("group:artifact:jar:name_njbartlett_eclipse_macbadge_1_0_0_201110100042:1.0.0=sha1:");
+		assertThat(repo.get("name.njbartlett.eclipse.macbadge", new Version("1.0.0.201110100042"), null))
+			.isFile();
+		IO.close(repo);
+		IO.close(domain);
+
+		// load again: the extracted jars exist now and are verified
+		domain = new Processor();
+		domain.setProperty("multi_version", "1.0.0");
+		client = new HttpClient();
+		client.setRegistry(domain);
+		domain.addBasicPlugin(client);
+		config(domain, map);
+		assertThat(repo.get("name.njbartlett.eclipse.macbadge", new Version("1.0.0.201110100042"), null))
+			.isFile();
+		assertThat(repo.getStatus()).isNull();
+	}
+
+	@Test
+	public void testPutWithStrictTrustedChecksums() throws Exception {
+		storeStableIndex();
+		Map<String, String> map = remoteConfig();
+		File checksums = IO.getFile(tmp, "put.checksums");
+		map.put("checksumFile", checksums.toString());
+		map.put("checksumPolicy", "strict");
+		config(map);
+		repo.createTrustedChecksumsFile(false);
+		assertThat(repo.getStatus()).isNull();
+
+		// releasing verifies the released artifacts, the repository trusts
+		// what it released itself
+		File jar = IO.getFile("testresources/release.jar");
+		repo.put(new FileInputStream(jar), null);
+
+		assertIsFile(remote, "biz/aQute/bnd/biz.aQute.bnd.maven/3.2.0/biz.aQute.bnd.maven-3.2.0.jar", 140212);
+		assertThat(IO.collect(checksums)).contains("biz.aQute.bnd:biz.aQute.bnd.maven:3.2.0=sha1:")
+			.contains("biz.aQute.bnd:biz.aQute.bnd.maven:pom:3.2.0=sha1:");
+		assertThat(repo.get("biz.aQute.bnd.maven", Version.parseVersion("3.2.0.201603251828-RELEASE"), null))
+			.isFile();
+		assertThat(repo.getStatus()).isNull();
 	}
 
 	@Test

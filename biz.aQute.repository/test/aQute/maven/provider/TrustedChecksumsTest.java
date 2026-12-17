@@ -3,11 +3,16 @@ package aQute.maven.provider;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.File;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executors;
 
 import org.junit.jupiter.api.Test;
@@ -18,6 +23,7 @@ import aQute.lib.io.IO;
 import aQute.libg.cryptography.SHA1;
 import aQute.libg.cryptography.SHA256;
 import aQute.maven.api.Archive;
+import aQute.maven.api.Revision;
 import aQute.maven.provider.TrustedChecksums.ArtifactChecksum;
 import aQute.maven.provider.TrustedChecksums.ChecksumPolicy;
 import aQute.maven.provider.TrustedChecksums.TrustedChecksumException;
@@ -241,14 +247,20 @@ public class TrustedChecksumsTest {
 		TrustedChecksums tc = new TrustedChecksums(checksumsFile, ChecksumPolicy.STRICT_JAR_ONLY);
 		tc.open();
 
-		// Even if a classifier has an entry, strict-jar-only should skip it
+		// A classifier with an entry is verified, the dummy file does not match
 		Archive sourcesArchive = Archive.valueOf("org.example:artifact:jar:sources:1.0");
 		File dummyFile = new File(tmpDir, "dummy-sources.jar");
 		Files.write(dummyFile.toPath(), "test".getBytes(StandardCharsets.UTF_8));
 
-		// Should return false (skipped) even though an entry exists
-		boolean result = tc.checkTrustedChecksum(sourcesArchive, dummyFile);
-		assertEquals(false, result);
+		assertThrows(TrustedChecksumException.class, () -> tc.checkTrustedChecksum(sourcesArchive, dummyFile));
+
+		// A matching file passes
+		File sourcesFile = new File(tmpDir, "artifact-1.0-sources.jar");
+		Files.write(sourcesFile.toPath(), "sources".getBytes(StandardCharsets.UTF_8));
+		Files.write(checksumsFile.toPath(), ("org.example:artifact:jar:sources:1.0=sha1:" + SHA1.digest(sourcesFile)
+			.asHex() + "\n").getBytes(StandardCharsets.UTF_8));
+		tc.open();
+		assertEquals(true, tc.checkTrustedChecksum(sourcesArchive, sourcesFile));
 	}
 
 	@Test
@@ -269,6 +281,227 @@ public class TrustedChecksumsTest {
 		// Should not throw, should return false (skipped)
 		boolean result = tc.checkTrustedChecksum(javadocArchive, dummyFile);
 		assertEquals(false, result);
+	}
+
+	@Test
+	public void testStrictJarOnlySkipsOtherExtensions(@TempDir File tmpDir) throws Exception {
+		// In strict-jar-only mode, only main jars are verified, not poms etc.
+		File checksumsFile = new File(tmpDir, "test.checksums");
+		Files.write(checksumsFile.toPath(),
+			"org.example:artifact:1.0=sha1:0123456789abcdef0123456789abcdef01234567\n"
+				.getBytes(StandardCharsets.UTF_8));
+
+		TrustedChecksums tc = new TrustedChecksums(checksumsFile, ChecksumPolicy.STRICT_JAR_ONLY);
+		tc.open();
+
+		File dummyFile = new File(tmpDir, "dummy.pom");
+		Files.write(dummyFile.toPath(), "test".getBytes(StandardCharsets.UTF_8));
+
+		// no entry: skipped
+		assertEquals(false, tc.checkTrustedChecksum(Archive.valueOf("org.example:other:pom:1.0"), dummyFile));
+		assertEquals(false, tc.checkTrustedChecksum(Archive.valueOf("org.example:other:zip:1.0"), dummyFile));
+		// main jar without entry: fails
+		assertThrows(TrustedChecksumException.class,
+			() -> tc.checkTrustedChecksum(Archive.valueOf("org.example:other:1.0"), dummyFile));
+	}
+
+	@Test
+	public void testStrictJarOnlyVerifiesOtherExtensionsWithEntry(@TempDir File tmpDir) throws Exception {
+		// e.g. a zip in the index: the generator writes an entry, so it is
+		// verified
+		File zip = new File(tmpDir, "other-1.0.zip");
+		Files.write(zip.toPath(), "zip".getBytes(StandardCharsets.UTF_8));
+		File checksumsFile = new File(tmpDir, "test.checksums");
+		Files.write(checksumsFile.toPath(), ("org.example:other:zip:1.0=sha1:" + SHA1.digest(zip)
+			.asHex() + "\n").getBytes(StandardCharsets.UTF_8));
+
+		TrustedChecksums tc = new TrustedChecksums(checksumsFile, ChecksumPolicy.STRICT_JAR_ONLY);
+		tc.open();
+
+		assertEquals(true, tc.checkTrustedChecksum(Archive.valueOf("org.example:other:zip:1.0"), zip));
+
+		File tampered = new File(tmpDir, "tampered.zip");
+		Files.write(tampered.toPath(), "tampered".getBytes(StandardCharsets.UTF_8));
+		assertThrows(TrustedChecksumException.class,
+			() -> tc.checkTrustedChecksum(Archive.valueOf("org.example:other:zip:1.0"), tampered));
+	}
+
+	@Test
+	public void testStrictVerifiesPoms(@TempDir File tmpDir) throws Exception {
+		File checksumsFile = new File(tmpDir, "test.checksums");
+		Files.write(checksumsFile.toPath(),
+			"org.example:artifact:1.0=sha1:0123456789abcdef0123456789abcdef01234567\n"
+				.getBytes(StandardCharsets.UTF_8));
+
+		TrustedChecksums tc = new TrustedChecksums(checksumsFile, ChecksumPolicy.STRICT);
+		tc.open();
+
+		File dummyFile = new File(tmpDir, "dummy.pom");
+		Files.write(dummyFile.toPath(), "test".getBytes(StandardCharsets.UTF_8));
+
+		assertThrows(TrustedChecksumException.class,
+			() -> tc.checkTrustedChecksum(Archive.valueOf("org.example:artifact:pom:1.0"), dummyFile));
+	}
+
+	@Test
+	public void testIsRequired() throws Exception {
+		Archive jar = Archive.valueOf("org.example:artifact:1.0");
+		Archive pom = Archive.valueOf("org.example:artifact:pom:1.0");
+		Archive sources = Archive.valueOf("org.example:artifact:jar:sources:1.0");
+
+		assertThat(TrustedChecksums.isMainJar(jar)).isTrue();
+		assertThat(TrustedChecksums.isMainJar(pom)).isFalse();
+		assertThat(TrustedChecksums.isMainJar(sources)).isFalse();
+
+		TrustedChecksums jarOnly = new TrustedChecksums(null, ChecksumPolicy.STRICT_JAR_ONLY);
+		assertThat(jarOnly.isRequired(jar)).isTrue();
+		assertThat(jarOnly.isRequired(pom)).isFalse();
+		assertThat(jarOnly.isRequired(sources)).isFalse();
+
+		TrustedChecksums lenient = new TrustedChecksums(null, ChecksumPolicy.LENIENT);
+		assertThat(lenient.isRequired(jar)).isFalse();
+		assertThat(lenient.isRequired(pom)).isFalse();
+
+		TrustedChecksums strict = new TrustedChecksums(null, ChecksumPolicy.STRICT);
+		assertThat(strict.isRequired(jar)).isTrue();
+		assertThat(strict.isRequired(pom)).isTrue();
+		assertThat(strict.isRequired(sources)).isTrue();
+	}
+
+	@Test
+	public void testRecordPomArchives(@TempDir File tmpDir) throws Exception {
+		MavenRepository repo = localRepo(new File(tmpDir, "m2"));
+		install(repo, "org.example:parent:pom:1.0", """
+			<project><modelVersion>4.0.0</modelVersion>
+			<groupId>org.example</groupId><artifactId>parent</artifactId><version>1.0</version>
+			<packaging>pom</packaging></project>
+			""");
+		install(repo, "org.example:child:pom:1.0", """
+			<project><modelVersion>4.0.0</modelVersion>
+			<parent><groupId>org.example</groupId><artifactId>parent</artifactId><version>1.0</version></parent>
+			<artifactId>child</artifactId></project>
+			""");
+
+		assertThat(repo.getPom(Archive.valueOf("org.example:child:1.0")
+			.getRevision())).isNotNull();
+		assertThat(repo.getRecordedPomArchives()).isEmpty();
+
+		repo = localRepo(new File(tmpDir, "m2"));
+		repo.recordPomArchives();
+		assertThat(repo.getPom(Archive.valueOf("org.example:child:1.0")
+			.getRevision())).isNotNull();
+		assertThat(repo.getPom(Archive.valueOf("org.example:missing:1.0")
+			.getRevision())).isNull();
+		assertThat(repo.getRecordedPomArchives()).containsExactlyInAnyOrder(
+			Archive.valueOf("org.example:child:pom:1.0"), Archive.valueOf("org.example:parent:pom:1.0"));
+	}
+
+	@Test
+	public void testStrictPomFailureIsNotCached(@TempDir File tmpDir) throws Exception {
+		MavenRepository repo = localRepo(new File(tmpDir, "m2"));
+		File pom = install(repo, "org.example:artifact:pom:1.0", """
+			<project><modelVersion>4.0.0</modelVersion>
+			<groupId>org.example</groupId><artifactId>artifact</artifactId><version>1.0</version></project>
+			""");
+		Revision revision = Archive.valueOf("org.example:artifact:1.0")
+			.getRevision();
+
+		File checksumsFile = new File(tmpDir, "test.checksums");
+		IO.store("org.example:artifact:1.0=sha1:0123456789abcdef0123456789abcdef01234567\n", checksumsFile);
+		TrustedChecksums tc = new TrustedChecksums(checksumsFile, ChecksumPolicy.STRICT);
+		tc.open();
+		repo.setTrustedChecksums(tc);
+
+		// the pom has no entry: fails every time, and does not block
+		assertTimeoutPreemptively(Duration.ofSeconds(30), () -> {
+			assertThrows(InvocationTargetException.class, () -> repo.getPom(revision));
+			assertThrows(InvocationTargetException.class, () -> repo.getPom(revision));
+		});
+
+		// after adding the entry, the pom is obtained
+		IO.store("org.example:artifact:pom:1.0=sha1:" + SHA1.digest(pom)
+			.asHex() + "\n", checksumsFile);
+		tc.open();
+		assertThat(repo.getPom(revision)).isNotNull();
+	}
+
+	@Test
+	public void testUpdateTrustedChecksumFileOptional(@TempDir File tmpDir) throws Exception {
+		MavenRepository repo = localRepo(new File(tmpDir, "m2"));
+		File jar = install(repo, "org.example:artifact:1.0", "jar");
+		File sources = install(repo, "org.example:artifact:jar:sources:1.0", "sources");
+		File checksumsFile = new File(tmpDir, "test.checksums");
+		// an entry of an optional archive that no longer exists
+		IO.store("org.example:gone:jar:sources:1.0=sha1:0123456789abcdef0123456789abcdef01234567\n",
+			checksumsFile);
+
+		UpdateResult result = TrustedChecksums.updateTrustedChecksumFile(repo, checksumsFile,
+			List.of(Archive.valueOf("org.example:artifact:1.0"), Archive.valueOf("org.example:missing:1.0")),
+			TrustedChecksums.sourcesArchives(List.of(Archive.valueOf("org.example:artifact:1.0"),
+				Archive.valueOf("org.example:gone:1.0"))),
+			false);
+
+		// a missing optional archive is not a failure, a missing required one
+		// is
+		assertThat(result.failed()).containsExactly(Archive.valueOf("org.example:missing:1.0"));
+		assertThat(result.added()).containsExactlyInAnyOrder(Archive.valueOf("org.example:artifact:1.0"),
+			Archive.valueOf("org.example:artifact:jar:sources:1.0"));
+		assertThat(result.removed()).containsExactly(Archive.valueOf("org.example:gone:jar:sources:1.0"));
+		assertThat(IO.collect(checksumsFile))
+			.contains("org.example:artifact:1.0=sha1:" + SHA1.digest(jar)
+				.asHex())
+			.contains("org.example:artifact:jar:sources:1.0=sha1:" + SHA1.digest(sources)
+				.asHex())
+			.doesNotContain("org.example:gone");
+	}
+
+	@Test
+	public void testSourcesArchives() throws Exception {
+		assertThat(TrustedChecksums.sourcesArchives(List.of(Archive.valueOf("org.example:a:1.0"),
+			Archive.valueOf("org.example:b:pom:1.0"), Archive.valueOf("org.example:c:jar:tests:1.0"))))
+			.containsExactly(Archive.valueOf("org.example:a:jar:sources:1.0"));
+	}
+
+	@Test
+	public void testTrustReleased(@TempDir File tmpDir) throws Exception {
+		File jar = new File(tmpDir, "a.jar");
+		IO.store("jar", jar);
+		File pom = new File(tmpDir, "a.pom");
+		IO.store("pom", pom);
+		Map<Archive, File> released = new LinkedHashMap<>();
+		released.put(Archive.valueOf("org.example:a:1.0"), jar);
+		released.put(Archive.valueOf("org.example:a:pom:1.0"), pom);
+		String jarSha1 = SHA1.digest(jar)
+			.asHex();
+		String pomSha1 = SHA1.digest(pom)
+			.asHex();
+
+		// lenient: only existing entries are updated, e.g. of a snapshot
+		File lenientFile = new File(tmpDir, "lenient.checksums");
+		IO.store("org.example:a:pom:1.0=sha1:0123456789abcdef0123456789abcdef01234567\n", lenientFile);
+		TrustedChecksums lenient = new TrustedChecksums(lenientFile, ChecksumPolicy.LENIENT);
+		lenient.open();
+		assertThat(lenient.trust(released)).containsExactly(Archive.valueOf("org.example:a:pom:1.0"));
+		assertThat(IO.collect(lenientFile)).contains("org.example:a:pom:1.0=sha1:" + pomSha1)
+			.doesNotContain("org.example:a:1.0=");
+		assertThat(lenient.checkTrustedChecksum(Archive.valueOf("org.example:a:pom:1.0"), pom)).isTrue();
+
+		// strict-jar-only: the main jar is required
+		File jarOnlyFile = new File(tmpDir, "jaronly.checksums");
+		TrustedChecksums jarOnly = new TrustedChecksums(jarOnlyFile, ChecksumPolicy.STRICT_JAR_ONLY);
+		jarOnly.open();
+		assertThat(jarOnly.trust(released)).containsExactly(Archive.valueOf("org.example:a:1.0"));
+		assertThat(IO.collect(jarOnlyFile)).contains("org.example:a:1.0=sha1:" + jarSha1)
+			.doesNotContain(":pom:");
+		assertThat(jarOnly.checkTrustedChecksum(Archive.valueOf("org.example:a:1.0"), jar)).isTrue();
+
+		// strict: everything, and nothing changes the second time
+		File strictFile = new File(tmpDir, "strict.checksums");
+		TrustedChecksums strict = new TrustedChecksums(strictFile, ChecksumPolicy.STRICT);
+		strict.open();
+		assertThat(strict.trust(released)).hasSize(2);
+		assertThat(strict.trust(released)).isEmpty();
+		assertThat(strict.checkTrustedChecksum(Archive.valueOf("org.example:a:pom:1.0"), pom)).isTrue();
 	}
 
 	private static MavenRepository localRepo(File base) throws Exception {

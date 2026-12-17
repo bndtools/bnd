@@ -2,9 +2,11 @@ package aQute.maven.provider;
 
 import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -18,10 +20,12 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import aQute.bnd.exceptions.Exceptions;
 import aQute.lib.io.IO;
 import aQute.lib.strings.Strings;
 import aQute.libg.cryptography.MD5;
@@ -54,10 +58,12 @@ public final class TrustedChecksums {
 		STRICT("strict"),
 
 		/**
-		 * Only base JAR artifacts (without classifiers) must have checksum
-		 * entries. Classifiers like sources, javadoc, tests are exempt from
-		 * checksum validation. Useful as a pragmatic middle ground between
-		 * strict and lenient.
+		 * Only the main JAR artifacts (extension {@code jar} without a
+		 * classifier) must have checksum entries. Other artifacts, i.e.
+		 * classifiers like sources, javadoc, tests and other extensions like
+		 * {@code pom}, are only verified if they have an entry, as in lenient
+		 * mode. Useful as a pragmatic middle ground between strict and
+		 * lenient.
 		 */
 		STRICT_JAR_ONLY("strict-jar-only"),
 
@@ -140,13 +146,10 @@ public final class TrustedChecksums {
 	 *             file is deleted before the exception is thrown.
 	 */
 	public boolean checkTrustedChecksum(Archive archive, File file) {
-		// STRICT_JAR_ONLY: Skip classifiers (sources, javadoc, etc.)
-		if (checksumPolicy == ChecksumPolicy.STRICT_JAR_ONLY && archive.hasClassifier()) {
-			return false; // Skip checksum validation for classifiers
-		}
+		boolean required = isRequired(archive);
 
 		if (!indexExists) {
-			if (checksumPolicy == ChecksumPolicy.STRICT || checksumPolicy == ChecksumPolicy.STRICT_JAR_ONLY) {
+			if (required) {
 				throw new TrustedChecksumException(
 					"Strict checksum policy enabled but no trusted checksums file found", null);
 			}
@@ -155,7 +158,7 @@ public final class TrustedChecksums {
 
 		ArtifactChecksum expected = get(archive);
 		if (expected == null) {
-			if (checksumPolicy == ChecksumPolicy.STRICT || checksumPolicy == ChecksumPolicy.STRICT_JAR_ONLY) {
+			if (required) {
 				throw new TrustedChecksumException(
 					"Strict checksum policy enabled but no checksum entry found for: " + archive, null);
 			}
@@ -179,6 +182,101 @@ public final class TrustedChecksums {
 		} catch (Exception e) {
 			throw new TrustedChecksumException(e.getMessage(), e);
 		}
+	}
+
+	/**
+	 * Answer whether the given archive must have a trusted checksum entry
+	 * under the checksum policy of this object. An archive that is not
+	 * required is still verified if it has an entry.
+	 * <ul>
+	 * <li>{@link ChecksumPolicy#STRICT}: every archive.</li>
+	 * <li>{@link ChecksumPolicy#STRICT_JAR_ONLY}: only main jars, see
+	 * {@link #isMainJar(Archive)}.</li>
+	 * <li>{@link ChecksumPolicy#LENIENT}: no archive.</li>
+	 * </ul>
+	 *
+	 * @param archive the archive
+	 * @return {@code true} if the archive must have an entry
+	 */
+	public boolean isRequired(Archive archive) {
+		return switch (checksumPolicy) {
+			case STRICT -> true;
+			case STRICT_JAR_ONLY -> isMainJar(archive);
+			case LENIENT -> false;
+		};
+	}
+
+	/**
+	 * Answer whether the given archive is a main jar: an archive with the
+	 * extension {@code jar} and without a classifier.
+	 *
+	 * @param archive the archive
+	 * @return {@code true} if the archive is a main jar
+	 */
+	public static boolean isMainJar(Archive archive) {
+		return !archive.hasClassifier() && Archive.JAR_EXTENSION.equals(archive.extension);
+	}
+
+	/**
+	 * Trust the given files of a release, i.e. artifacts that were produced
+	 * and released by this workspace. The trusted checksums of the archives
+	 * that must have an entry (see {@link #isRequired(Archive)}) or already
+	 * have one are added or overwritten, and the file is saved and read again.
+	 * The other archives are ignored. The hash type of an existing entry is
+	 * retained, new entries use {@code sha1}.
+	 *
+	 * @param released the released archives and their files
+	 * @return the archives whose trusted checksums were added or overwritten
+	 * @throws Exception if the file cannot be read or written
+	 */
+	public synchronized List<Archive> trust(Map<Archive, File> released) throws Exception {
+		if (sidecarFile == null || released.isEmpty()) {
+			return List.of();
+		}
+		String oldContent = sidecarFile.isFile() ? IO.collect(sidecarFile) : null;
+		Map<Archive, ArtifactChecksum> trusted = new LinkedHashMap<>();
+		if (oldContent != null) {
+			read(oldContent).forEach(acs -> trusted.putIfAbsent(acs.archive(), acs));
+		}
+		List<Archive> changed = new ArrayList<>();
+		for (Map.Entry<Archive, File> entry : released.entrySet()) {
+			Archive archive = entry.getKey();
+			ArtifactChecksum old = trusted.get(archive);
+			if (old == null && !isRequired(archive)) {
+				continue;
+			}
+			String hashType = old != null ? old.hashType() : "sha1";
+			String hash = computeHash(entry.getValue(), hashType);
+			if (old == null || !old.hash()
+				.equalsIgnoreCase(hash)) {
+				trusted.put(archive, new ArtifactChecksum(archive, hashType, hash));
+				changed.add(archive);
+			}
+		}
+		if (changed.isEmpty()) {
+			return List.of();
+		}
+		StringBuilder sb = new StringBuilder();
+		sb.append(HEADER)
+			.append('\n');
+		trusted.values()
+			.stream()
+			.sorted(Comparator.comparing(acs -> acs.archive()
+				.toString()))
+			.forEach(acs -> sb.append(acs.archive())
+				.append('=')
+				.append(acs.hashType())
+				.append(':')
+				.append(acs.hash())
+				.append('\n'));
+		File parent = sidecarFile.getAbsoluteFile()
+			.getParentFile();
+		if (parent != null) {
+			IO.mkdirs(parent);
+		}
+		IO.store(sb.toString(), sidecarFile);
+		open();
+		return List.copyOf(changed);
 	}
 
 	public void open() throws IOException {
@@ -286,9 +384,37 @@ public final class TrustedChecksums {
 	 */
 	public static UpdateResult updateTrustedChecksumFile(IMavenRepo repo, File checksumFile,
 		Collection<Archive> archives, boolean force) throws Exception {
+		return updateTrustedChecksumFile(repo, checksumFile, archives, List.of(), force);
+	}
+
+	/**
+	 * Create or update the trusted checksums file for the given archives and
+	 * optional archives, see
+	 * {@link #updateTrustedChecksumFile(IMavenRepo, File, Collection, boolean)}.
+	 * <p>
+	 * An optional archive is handled like the other archives if it exists. If
+	 * it does not exist, it is not an error: it gets no entry and an existing
+	 * entry is removed. Use this for the archives a repository fetches on
+	 * demand and that may not exist, e.g. the sources jars. If an optional
+	 * archive cannot be obtained for another reason, it is reported as failed
+	 * and its existing entry is kept.
+	 *
+	 * @param repo the repository to obtain the files from, must not verify
+	 *            trusted checksums
+	 * @param checksumFile the trusted checksums file
+	 * @param archives the archives that must be in the file
+	 * @param optional the archives that must be in the file if they exist
+	 * @param force overwrite trusted checksums that differ from the actual
+	 *            files
+	 * @return the outcome
+	 * @throws Exception if the file cannot be read or written
+	 */
+	public static UpdateResult updateTrustedChecksumFile(IMavenRepo repo, File checksumFile,
+		Collection<Archive> archives, Collection<Archive> optional, boolean force) throws Exception {
 		Objects.requireNonNull(repo, "repo");
 		Objects.requireNonNull(checksumFile, "checksumFile");
 		Objects.requireNonNull(archives, "archives");
+		Objects.requireNonNull(optional, "optional");
 
 		if (checksumFile.isDirectory()) {
 			throw new IllegalArgumentException("Trusted Checksum file must not be a directory: " + checksumFile);
@@ -300,10 +426,12 @@ public final class TrustedChecksums {
 			read(oldContent).forEach(acs -> trusted.putIfAbsent(acs.archive(), acs));
 		}
 
-		List<Archive> sorted = archives.stream()
+		Set<Archive> required = new HashSet<>(archives);
+		List<Archive> sorted = Stream.concat(archives.stream(), optional.stream())
 			.distinct()
 			.sorted(Comparator.comparing(Archive::toString))
 			.toList();
+		Set<Archive> absent = new HashSet<>();
 
 		List<Archive> added = new ArrayList<>();
 		List<Archive> updated = new ArrayList<>();
@@ -313,7 +441,16 @@ public final class TrustedChecksums {
 
 		for (Archive archive : sorted) {
 			ArtifactChecksum old = trusted.get(archive);
-			File file = getFile(repo, archive);
+			File file;
+			try {
+				file = getFile(repo, archive);
+			} catch (FileNotFoundException e) {
+				file = null;
+				if (!required.contains(archive)) {
+					absent.add(archive); // an optional archive does not exist
+					continue;
+				}
+			}
 			if (file == null) {
 				failed.add(archive);
 				if (old != null) {
@@ -340,6 +477,7 @@ public final class TrustedChecksums {
 		}
 
 		Set<Archive> wanted = new HashSet<>(sorted);
+		wanted.removeAll(absent);
 		List<Archive> removed = trusted.keySet()
 			.stream()
 			.filter(archive -> !wanted.contains(archive))
@@ -370,15 +508,42 @@ public final class TrustedChecksums {
 			List.copyOf(failed));
 	}
 
-	private static File getFile(IMavenRepo repo, Archive archive) {
+	/*
+	 * Get the file of an archive, or null if it cannot be obtained.
+	 * @throws FileNotFoundException if the archive does not exist
+	 */
+	private static File getFile(IMavenRepo repo, Archive archive) throws FileNotFoundException {
 		try {
 			File file = repo.get(archive)
 				.getValue();
-			return (file != null && file.isFile()) ? file : null;
+			if (file == null) {
+				// a local only repository resolves a missing file to null
+				throw new FileNotFoundException(archive.toString());
+			}
+			return file.isFile() ? file : null;
 		} catch (Exception e) {
+			Throwable cause = Exceptions.unrollCause(e, InvocationTargetException.class);
+			if (cause instanceof FileNotFoundException fnfe) {
+				throw fnfe;
+			}
 			logger.debug("Failed to get {} for the trusted checksums file", archive, e);
 			return null;
 		}
+	}
+
+	/**
+	 * The sources jars of the main jars of the given archives, see
+	 * {@link #isMainJar(Archive)}. Repositories fetch these on demand, e.g.
+	 * when Bndtools asks for the sources of a bundle.
+	 *
+	 * @param archives the archives
+	 * @return the sources jars
+	 */
+	public static List<Archive> sourcesArchives(Collection<Archive> archives) {
+		return archives.stream()
+			.filter(TrustedChecksums::isMainJar)
+			.map(archive -> archive.getOther(Archive.JAR_EXTENSION, Archive.SOURCES_CLASSIFIER))
+			.toList();
 	}
 
 	/**

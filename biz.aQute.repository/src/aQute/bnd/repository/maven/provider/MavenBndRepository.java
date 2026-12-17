@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.Formatter;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -94,6 +95,7 @@ import aQute.maven.provider.MavenBackingRepository;
 import aQute.maven.provider.MavenRepository;
 import aQute.maven.provider.PomGenerator;
 import aQute.maven.provider.TrustedChecksums;
+import aQute.maven.provider.TrustedChecksums.ChecksumPolicy;
 import aQute.maven.provider.TrustedChecksums.TrustedChecksumException;
 import aQute.maven.provider.TrustedChecksums.UpdateResult;
 import aQute.service.reporter.Reporter;
@@ -159,6 +161,8 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 
 		File binaryFile = File.createTempFile("put", ".jar");
 		File pomFile = File.createTempFile(Archive.POM_EXTENSION, ".xml");
+		// the released archives to trust, see trustReleased()
+		Map<Archive, File> released = new LinkedHashMap<>();
 		LocalPutResult result = new LocalPutResult();
 		try {
 
@@ -241,9 +245,11 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 					result.pomArchive = pom.getRevision()
 						.pomArchive();
 					releaser.add(result.pomArchive, pomFile);
+					released.put(result.pomArchive, pomFile);
 					result.binaryArchive = binaryArchive;
 					result.artifact = storage.toRemoteURI(binaryArchive);
 					releaser.add(binaryArchive, binaryFile);
+					released.put(binaryArchive, binaryFile);
 
 					boolean releaseSources = (instructions.sources != null)
 						&& (!isLocal(instructions) || instructions.sources.force);
@@ -255,7 +261,7 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 							if (releaseSources) {
 								try (Jar jar = getSources(tool, options.context, instructions.sources.path,
 									instructions.sources.options)) {
-									save(releaser, pom.getRevision(), jar);
+									save(releaser, pom.getRevision(), jar, released);
 								}
 							}
 
@@ -263,13 +269,14 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 								try (Jar jar = getJavadoc(tool, options.context, instructions.javadoc.path,
 									instructions.javadoc.options,
 									instructions.javadoc.packages == JavadocPackages.EXPORT)) {
-									save(releaser, pom.getRevision(), jar);
+									save(releaser, pom.getRevision(), jar, null);
 								}
 							}
 						}
 					}
 
 					doExtra(options, instructions, pom, releaser);
+					trustReleased(released);
 					if (configuration.noupdateOnRelease() == false) {
 						index.add(binaryArchive);
 					}
@@ -282,8 +289,28 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 		} finally {
 			IO.delete(binaryFile);
 			IO.delete(pomFile);
+			released.values()
+				.forEach(IO::delete);
 		}
 
+	}
+
+	/*
+	 * Trust the archives released by this workspace. Otherwise their trusted
+	 * checksum verification fails, e.g. when the index is updated or the
+	 * archive is uploaded: with a strict policy because they have no entry,
+	 * and with every policy when an existing entry is outdated, e.g. of a
+	 * snapshot.
+	 */
+	private void trustReleased(Map<Archive, File> released) throws Exception {
+		if (trustedChecksums == null) {
+			return;
+		}
+		List<Archive> trusted = trustedChecksums.trust(released);
+		if (!trusted.isEmpty()) {
+			logger.info("Repository {}: trusted the released archives {} in {}", name, trusted,
+				trustedChecksums.getFile());
+		}
 	}
 
 	private void doExtra(PutOptions options, ReleaseDTO instructions, IPom pom, Release releaser)
@@ -417,15 +444,26 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 		return null;
 	}
 
-	private void save(Release releaser, Revision revision, Jar jar) throws Exception {
+	/*
+	 * Save a classifier jar. If released is not null, the file is added to it
+	 * and deleted with it, otherwise it is deleted here.
+	 */
+	private void save(Release releaser, Revision revision, Jar jar, Map<Archive, File> released) throws Exception {
 		String classifier = jar.getName(); // jar name is classifier
 		String extension = Archive.JAR_EXTENSION;
 		File tmp = File.createTempFile(classifier, extension);
 		try {
 			jar.write(tmp);
-			releaser.add(revision.archive(extension, classifier), tmp);
+			Archive archive = revision.archive(extension, classifier);
+			releaser.add(archive, tmp);
+			if (released != null) {
+				released.put(archive, tmp);
+				tmp = null;
+			}
 		} finally {
-			IO.delete(tmp);
+			if (tmp != null) {
+				IO.delete(tmp);
+			}
 		}
 
 	}
@@ -760,7 +798,12 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 
 
 			// Generate trusted checksums file if recording is enabled
-			if (configuration.checksumRecord()) {
+			@SuppressWarnings("removal")
+			boolean checksumRecord = configuration.checksumRecord();
+			if (checksumRecord) {
+				reporter.warning(
+					"The checksumRecord option of repository %s is deprecated since bnd 7.6.0 and targeted for removal in bnd 8.0. Use the 'trusted checksums' action in Bndtools or 'bnd action trusted-checksums.create' to create or update the trusted checksums file instead",
+					name);
 				try {
 					TrustedChecksums.createTrustedChecksumFile(storage, trustedChecksums.getFile(),
 						index.getArchives());
@@ -1225,7 +1268,7 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 	 */
 	UpdateResult createTrustedChecksumsFile(boolean force) throws Exception {
 		File file;
-		IMavenRepo unverified;
+		MavenRepository unverified;
 		synchronized (this) {
 			init(); // may fail, e.g. because of a trusted checksum mismatch
 			if (storage == null || trustedChecksums == null || trustedChecksums.getFile() == null) {
@@ -1241,13 +1284,41 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 
 		IndexFile unverifiedIndex = newIndexFile(getIndexFile(), unverified);
 		unverifiedIndex.open();
-		UpdateResult result = TrustedChecksums.updateTrustedChecksumFile(unverified, file,
-			unverifiedIndex.getArchives(), force);
+		Set<Archive> archives = unverifiedIndex.getArchives();
+		List<Archive> required = new ArrayList<>(archives);
+		List<Archive> optional = List.of();
+		if (trustedChecksums.getChecksumPolicy() == ChecksumPolicy.STRICT) {
+			// strict requires everything that is fetched, also on demand
+			required.addAll(pomArchives(unverified, archives));
+			optional = TrustedChecksums.sourcesArchives(archives);
+		}
+		UpdateResult result = TrustedChecksums.updateTrustedChecksumFile(unverified, file, required, optional,
+			force);
 		logger.info("Repository {}: updated trusted checksums file {}: {}", name, file, result);
 
 		reloadTrustedChecksums(result);
 		RepoActionsUtil.reportTrustedChecksumsUpdate(reporter, name, file, result);
 		return result;
+	}
+
+	/*
+	 * The poms of the given archives, including their parent poms and imported
+	 * BOMs. They are read on demand, e.g. by the actions that add the
+	 * dependencies of an archive. Poms that do not exist are skipped.
+	 */
+	private Set<Archive> pomArchives(MavenRepository unverified, Collection<Archive> archives) {
+		unverified.recordPomArchives();
+		archives.stream()
+			.map(archive -> archive.revision)
+			.distinct()
+			.forEach(revision -> {
+				try {
+					unverified.getPom(revision);
+				} catch (Exception e) {
+					logger.debug("Failed to get the pom of {} for the trusted checksums file", revision, e);
+				}
+			});
+		return unverified.getRecordedPomArchives();
 	}
 
 	/*

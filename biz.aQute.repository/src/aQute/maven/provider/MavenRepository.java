@@ -12,7 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -52,6 +54,7 @@ public class MavenRepository implements IMavenRepo, Closeable {
 	private String								sonatypeReleaseUrl	= null;
 	private String								sonatypeSnapshotUrl	= null;
 	private TrustedChecksums					trustedChecksums;
+	private volatile Set<Archive>				pomArchives;
 
 	public MavenRepository(File base, String id, List<MavenBackingRepository> release,
 		List<MavenBackingRepository> snapshot, Executor executor, Reporter reporter) throws Exception {
@@ -357,16 +360,38 @@ public class MavenRepository implements IMavenRepo, Closeable {
 		Deferred<POM> deferred;
 		synchronized (poms) {
 			Promise<POM> promise = poms.get(revision);
-			if (promise != null) {
+			// a failed promise is removed by its onFailure callback, which
+			// runs asynchronously: do not return it in the meantime
+			if (promise != null && !(promise.isDone() && promise.getFailure() != null)) {
 				return promise;
 			}
 			deferred = promiseFactory.deferred();
 			poms.put(revision, deferred.getPromise());
 		}
 		Archive pomArchive = revision.getPomArchive();
-		deferred.resolveWith(get(pomArchive, false, false).map(pomFile -> {
+		Promise<File> file;
+		try {
+			file = get(pomArchive, false, false);
+		} catch (Exception e) {
+			// e.g. a trusted checksum failure of a local file. Resolve the
+			// deferred, otherwise later calls for this revision wait forever
+			file = promiseFactory.failed(e);
+		}
+		Promise<POM> promise = deferred.getPromise();
+		promise.onFailure(e -> {
+			// do not cache failures, e.g. a trusted checksum failure may
+			// be fixed by updating the trusted checksums file
+			synchronized (poms) {
+				poms.remove(revision, promise);
+			}
+		});
+		deferred.resolveWith(file.map(pomFile -> {
 			if (pomFile == null) {
 				return null;
+			}
+			Set<Archive> recorded = pomArchives;
+			if (recorded != null) {
+				recorded.add(pomArchive);
 			}
 			try {
 				return getPom(pomFile);
@@ -375,7 +400,7 @@ public class MavenRepository implements IMavenRepo, Closeable {
 				return null;
 			}
 		}));
-		return deferred.getPromise();
+		return promise;
 	}
 
 	@Override
@@ -440,6 +465,32 @@ public class MavenRepository implements IMavenRepo, Closeable {
 
 	public String getSonatypePublishSnapshotUrl() {
 		return sonatypeSnapshotUrl;
+	}
+
+	/**
+	 * Start recording the pom archives that are obtained through
+	 * {@link #getPom(Revision)}. This includes the poms obtained while parsing
+	 * other poms, e.g. parent poms and imported BOMs. Poms that are already
+	 * cached by this repository are not obtained again and therefore not
+	 * recorded, so call this on a new repository.
+	 *
+	 * @see #getRecordedPomArchives()
+	 */
+	public void recordPomArchives() {
+		if (pomArchives == null) {
+			pomArchives = ConcurrentHashMap.newKeySet();
+		}
+	}
+
+	/**
+	 * The pom archives that were obtained through {@link #getPom(Revision)}
+	 * since {@link #recordPomArchives()} was called.
+	 *
+	 * @return the recorded pom archives, empty if recording was not started
+	 */
+	public Set<Archive> getRecordedPomArchives() {
+		Set<Archive> recorded = pomArchives;
+		return recorded == null ? Set.of() : Set.copyOf(recorded);
 	}
 
 	public void setTrustedChecksums(TrustedChecksums trustedChecksums) {

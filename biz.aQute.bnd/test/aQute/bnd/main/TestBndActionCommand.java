@@ -119,6 +119,48 @@ public class TestBndActionCommand extends TestBndMainBase {
 	}
 
 	@Test
+	public void testPomStrictJarOnlyLoadsAfterRegeneration() throws Exception {
+		initTestData(ACTIONS_STRICT);
+		File checksums = folder.getFile("cnf/pom.checksums");
+
+		executeBndCmd("action", "-f", "Pom", "trusted-checksums.create");
+
+		assertThat(capturedStdIO.getSystemErrContent()).doesNotContain("Action 'trusted-checksums.create'");
+		// strict-jar-only does not require poms and sources, so they are not
+		// recorded
+		assertThat(IO.collect(checksums)).contains("example:printAndExit:1.0.0=sha1:")
+			.doesNotContain(":pom:")
+			.doesNotContain(":sources:");
+
+		executeBndCmd("repo", "-w", folder.getRootPath()
+			.toString(), "list", "--from", "Pom");
+
+		expectBundleListed();
+	}
+
+	@Test
+	public void testPomStrictRecordsPomsAndLoadsAfterRegeneration() throws Exception {
+		initTestData(ACTIONS_STRICT);
+		File checksums = folder.getFile("cnf/pomstrict.checksums");
+		assertThat(checksums).doesNotExist();
+
+		executeBndCmd("action", "-f", "PomStrict", "trusted-checksums.create");
+
+		assertThat(capturedStdIO.getSystemErrContent()).doesNotContain("Action 'trusted-checksums.create'");
+		// strict verifies the poms, including the parent poms
+		assertThat(IO.collect(checksums)).contains("example:printAndExit:1.0.0=sha1:")
+			.contains("example:printAndExit:pom:1.0.0=sha1:")
+			.contains("example:parent:pom:1.0.0=sha1:")
+			// and the sources jars, which are fetched on demand
+			.contains("example:printAndExit:jar:sources:1.0.0=sha1:");
+
+		executeBndCmd("repo", "-w", folder.getRootPath()
+			.toString(), "list", "--from", "PomStrict");
+
+		expectBundleListed();
+	}
+
+	@Test
 	public void testChangedTrustedChecksumIsKeptUnlessForced() throws Exception {
 		initTestData(ACTIONS_STRICT);
 		File checksums = folder.getFile("cnf/central.checksums");
@@ -136,5 +178,15 @@ public class TestBndActionCommand extends TestBndMainBase {
 		assertThat(capturedStdIO.getSystemErrContent()).doesNotContain("Action 'trusted-checksums.create.force'");
 		assertThat(IO.collect(checksums)).contains("example:printAndExit:1.0.0=sha1:")
 			.doesNotContain("0123456789abcdef0123456789abcdef01234567");
+	}
+
+	/*
+	 * The bundle is listed with its bsn and version. If its pom fails the
+	 * trusted checksum verification, an error resource named
+	 * example:printAndExit is listed instead.
+	 */
+	private void expectBundleListed() {
+		assertThat(capturedStdIO.getSystemOutContent()).containsPattern("(?m)^printAndExit\\s+\\[1\\.0\\.0\\]")
+			.doesNotContain("example:printAndExit");
 	}
 }
