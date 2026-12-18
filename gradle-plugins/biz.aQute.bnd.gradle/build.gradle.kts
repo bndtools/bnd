@@ -305,23 +305,66 @@ jacoco {
 
 // The plugins under test run in the Gradle daemons started by TestKit, so these need the agent too
 val testKitJacocoExec = layout.buildDirectory.file("jacoco/testkit.exec")
-val testKitDir = File(gradle.gradleUserHomeDir, "testkit-jacoco") // outside build so distributions are not downloaded again after clean
+val testKitDir = File(gradle.gradleUserHomeDir, "testkit") // outside build so distributions and dependencies are cached across runs
+val testKitJacocoDir = File(gradle.gradleUserHomeDir, "testkit-jacoco")
+
+val mavenMirrorInitScript = """
+	def mirrorUrl = System.getenv("BND_MAVEN_CENTRAL")
+	if (mirrorUrl) {
+		def rewrite = { RepositoryHandler repos ->
+			repos.configureEach { ArtifactRepository repo ->
+				if (repo instanceof MavenArtifactRepository) {
+					def url = repo.url?.toString()
+					if (url != null && (url.startsWith("https://repo.maven.apache.org/maven2") || url.startsWith("https://repo1.maven.org/maven2"))) {
+						repo.setUrl(mirrorUrl)
+					}
+				}
+			}
+		}
+		gradle.beforeSettings { Settings settings ->
+			rewrite(settings.buildscript.repositories)
+			rewrite(settings.pluginManagement.repositories)
+			rewrite(settings.dependencyResolutionManagement.repositories)
+		}
+		gradle.allprojects { Project p ->
+			rewrite(p.buildscript.repositories)
+			rewrite(p.repositories)
+		}
+	}
+""".trimIndent() + "\n"
+
+fun configureTestKitInitScript(kitDir: File) {
+	val initScript = kitDir.resolve("init.d/maven-mirror.gradle")
+	if (!System.getenv("BND_MAVEN_CENTRAL").isNullOrBlank()) {
+		initScript.parentFile.mkdirs()
+		initScript.writeText(mavenMirrorInitScript)
+	} else {
+		initScript.delete()
+	}
+}
 
 tasks.test {
 	extensions.configure<JacocoTaskExtension> {
 		isEnabled = jacocoEnabled
 	}
+	val plainKitDir = testKitDir
+	doFirst {
+		plainKitDir.mkdirs()
+		configureTestKitInitScript(plainKitDir)
+		systemProperty("bnd.testkit.dir", plainKitDir.absolutePath)
+	}
 	if (jacocoEnabled) {
 		val execFile = testKitJacocoExec.get().asFile
-		val kitDir = testKitDir
+		val kitDir = testKitJacocoDir
 		val jacocoExtension = extensions.getByType<JacocoTaskExtension>()
 		doFirst {
 			kitDir.mkdirs()
+			configureTestKitInitScript(kitDir)
 			execFile.delete()
 			// Reuse the agent of the test task, but write to a separate file
 			val agent = jacocoExtension.asJvmArg.replace('\\', '/').replace(Regex("destfile=[^,]*"), "destfile=" + execFile.invariantSeparatorsPath)
 			kitDir.resolve("gradle.properties").writeText("org.gradle.jvmargs=-Xmx1g $agent\n")
-			systemProperty("bnd.testkit.dir", kitDir.absolutePath)
+			systemProperty("bnd.testkit.jacoco.dir", kitDir.absolutePath)
 		}
 	}
 }

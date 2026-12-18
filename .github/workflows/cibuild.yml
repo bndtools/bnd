@@ -80,6 +80,10 @@ jobs:
             ${{ matrix.java }}
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/scripts/maven-mirror.init.gradle ~/.gradle/init.d/maven-mirror.gradle
       - name: Cache Maven Wrapper
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -93,6 +97,16 @@ jobs:
           key: dist-m2-${{ runner.os }}-${{ github.job }}-${{ hashFiles('cnf/ext/*.mvn', 'cnf/ext/*.bnd', '**/pom.xml', 'gradle.properties') }}
           restore-keys: |
             dist-m2-${{ runner.os }}-${{ github.job }}-
+      - name: Restore Gradle TestKit downloads
+        id: testkit-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/testkit/caches/modules-2
+            ~/.gradle/testkit-jacoco/caches/modules-2
+          key: gradle-testkit-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gradle-plugins/**/build.gradle*', 'gradle-plugins/**/testresources/**') }}
+          restore-keys: |
+            gradle-testkit-${{ runner.os }}-${{ github.job }}-
       - name: Build
         id: build
         run: |
@@ -213,6 +227,14 @@ jobs:
         with:
           path: dist/m2
           key: ${{ steps.m2-restore.outputs.cache-primary-key }}
+      - name: Save Gradle TestKit downloads
+        if: ${{ (github.event_name == 'push') && (steps.testkit-restore.outputs.cache-hit != 'true') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/testkit/caches/modules-2
+            ~/.gradle/testkit-jacoco/caches/modules-2
+          key: ${{ steps.testkit-restore.outputs.cache-primary-key }}
 
   build-others:
     needs: [build-canonical]
@@ -250,6 +272,10 @@ jobs:
             ${{ matrix.java }}
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/scripts/maven-mirror.init.gradle ~/.gradle/init.d/maven-mirror.gradle
       - name: Cache Maven Wrapper
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -263,6 +289,16 @@ jobs:
           key: dist-m2-${{ runner.os }}-${{ github.job }}-${{ hashFiles('cnf/ext/*.mvn', 'cnf/ext/*.bnd', '**/pom.xml', 'gradle.properties') }}
           restore-keys: |
             dist-m2-${{ runner.os }}-${{ github.job }}-
+      - name: Restore Gradle TestKit downloads
+        id: testkit-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/testkit/caches/modules-2
+            ~/.gradle/testkit-jacoco/caches/modules-2
+          key: gradle-testkit-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gradle-plugins/**/build.gradle*', 'gradle-plugins/**/testresources/**') }}
+          restore-keys: |
+            gradle-testkit-${{ runner.os }}-${{ github.job }}-
       - name: Build
         id: build
         run: |
@@ -286,3 +322,11 @@ jobs:
         with:
           path: dist/m2
           key: ${{ steps.m2-restore.outputs.cache-primary-key }}
+      - name: Save Gradle TestKit downloads
+        if: ${{ (github.event_name == 'push') && (steps.testkit-restore.outputs.cache-hit != 'true') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/testkit/caches/modules-2
+            ~/.gradle/testkit-jacoco/caches/modules-2
+          key: ${{ steps.testkit-restore.outputs.cache-primary-key }}
