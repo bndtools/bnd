@@ -1076,19 +1076,27 @@ public class MavenBndRepository extends BaseRepository implements RepositoryPlug
 			return doSearchMaven(uri);
 		}
 
-		if (uri.getPath() != null && uri.getPath()
-			.endsWith(".pom"))
+		if (isPomPath(uri.getPath()))
 			return addPom(uri);
 
 		return false;
 	}
 
 	public boolean dropTarget(File file) throws Exception {
-		if (file.getName()
-			.equals("pom.xml")) {
+		if (!init())
+			return false;
+
+		if (file != null && file.isFile() && isPomPath(file.getName())) {
 			return addPom(file.toURI());
 		}
 		return false;
+	}
+
+	private static boolean isPomPath(String path) {
+		if (path == null) {
+			return false;
+		}
+		return path.endsWith(".pom") || path.equals("pom.xml") || path.endsWith("/pom.xml");
 	}
 
 	private boolean addPom(URI uri) throws Exception {
