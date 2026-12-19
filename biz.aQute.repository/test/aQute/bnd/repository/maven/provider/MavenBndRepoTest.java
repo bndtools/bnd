@@ -1857,4 +1857,65 @@ public class MavenBndRepoTest {
 		assertThat(repo.getStatus()).isNull();
 		assertThat(repo.get("commons-cli:commons-cli", new Version("1.2"), null)).isFile();
 	}
+
+	@Test
+	public void testDropTargetFilePomXmlBeforeInit() throws Exception {
+		File indexFile = IO.getFile(tmp, "drop-pom-xml.mvn");
+		IO.store("", indexFile);
+		config(Map.of("index", indexFile.getAbsolutePath()));
+
+		File pomFile = IO.getFile(tmp, "pom.xml");
+		IO.store(
+			"<project><modelVersion>4.0.0</modelVersion><groupId>commons-cli</groupId><artifactId>commons-cli</artifactId><version>1.0</version></project>",
+			pomFile);
+
+		// Calling dropTarget(File) before any init()-triggering call must work
+		assertThat(repo.dropTarget(pomFile)).isTrue();
+		assertThat(IO.collect(indexFile)).contains("commons-cli:commons-cli:1.0");
+	}
+
+	@Test
+	public void testDropTargetFileDotPomAndNonPom() throws Exception {
+		File indexFile = IO.getFile(tmp, "drop-dot-pom.mvn");
+		IO.store("", indexFile);
+		config(Map.of("index", indexFile.getAbsolutePath()));
+
+		File pomFile = IO.getFile(tmp, "commons-cli-1.2.pom");
+		IO.store(
+			"<project><modelVersion>4.0.0</modelVersion><groupId>commons-cli</groupId><artifactId>commons-cli</artifactId><version>1.2</version></project>",
+			pomFile);
+		File jarFile = IO.getFile(tmp, "commons-cli-1.2.jar");
+		IO.store("not a pom", jarFile);
+
+		assertThat(repo.dropTarget(pomFile)).isTrue();
+		assertThat(IO.collect(indexFile)).contains("commons-cli:commons-cli:1.2");
+		assertThat(repo.dropTarget(jarFile)).isFalse();
+	}
+
+	@Test
+	public void testDropTargetUriAcceptsPomXmlAndDotPom() throws Exception {
+		File indexFile = IO.getFile(tmp, "drop-uri.mvn");
+		IO.store("", indexFile);
+		config(Map.of("index", indexFile.getAbsolutePath()));
+
+		File pomXml = IO.getFile(tmp, "pom.xml");
+		IO.store(
+			"<project><modelVersion>4.0.0</modelVersion><groupId>commons-cli</groupId><artifactId>commons-cli</artifactId><version>1.0</version></project>",
+			pomXml);
+		File dotPom = IO.getFile(tmp, "commons-cli-1.2.pom");
+		IO.store(
+			"<project><modelVersion>4.0.0</modelVersion><groupId>commons-cli</groupId><artifactId>commons-cli</artifactId><version>1.2</version></project>",
+			dotPom);
+		File other = IO.getFile(tmp, "readme.txt");
+		IO.store("hello", other);
+
+		assertThat(repo.dropTarget(pomXml.toURI())).isTrue();
+		assertThat(repo.dropTarget(dotPom.toURI())).isTrue();
+		assertThat(repo.dropTarget(other.toURI())).isFalse();
+
+		String content = IO.collect(indexFile);
+		assertThat(content).contains("commons-cli:commons-cli:1.0")
+			.contains("commons-cli:commons-cli:1.2");
+	}
+
 }

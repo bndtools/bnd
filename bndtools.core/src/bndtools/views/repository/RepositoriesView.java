@@ -50,7 +50,9 @@ import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.action.IToolBarManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
+import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.jface.dialogs.TitleAreaDialog;
 import org.eclipse.jface.util.LocalSelectionTransfer;
 import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.IStructuredSelection;
@@ -70,13 +72,20 @@ import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.dnd.TransferData;
 import org.eclipse.swt.dnd.URLTransfer;
+import org.eclipse.swt.events.SelectionAdapter;
+import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
+import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.FileDialog;
+import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Menu;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.ui.IActionBars;
 import org.eclipse.ui.IEditorPart;
@@ -533,8 +542,21 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 
 			@Override
 			public void dragEnter(DropTargetEvent event) {
+				preferUrlTransfer(event);
 				super.dragEnter(event);
 				event.detail = DND.DROP_COPY;
+			}
+
+			@Override
+			public void dragOver(DropTargetEvent event) {
+				preferUrlTransfer(event);
+				super.dragOver(event);
+			}
+
+			@Override
+			public void dropAccept(DropTargetEvent event) {
+				preferUrlTransfer(event);
+				super.dropAccept(event);
 			}
 
 			@Override
@@ -548,8 +570,14 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 				if (URLTransfer.getInstance()
 					.isSupportedType(getCurrentEvent().currentDataType)) {
 					try {
-						URL url = new URL((String) URLTransfer.getInstance()
-							.nativeToJava(getCurrentEvent().currentDataType));
+						Object raw = (data != null) ? data
+							: URLTransfer.getInstance()
+								.nativeToJava(getCurrentEvent().currentDataType);
+						URI uri = Converter.cnv(URI.class, raw);
+						if (uri == null) {
+							return false;
+						}
+						URL url = uri.toURL();
 
 						File tmp = File.createTempFile("dwnl", ".jar");
 						try (HttpClient client = new HttpClient()) {
@@ -1223,6 +1251,7 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 
 						if (firstElement instanceof RepositoryPlugin) {
 							addOpenDefinitionMenuEntry(rp, hmenu);
+							addPomMenuEntry(rp, hmenu);
 						}
 
 						//
@@ -1284,6 +1313,80 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 	}
 
 	/**
+	 * On GTK, browsers advertise both {@code text/uri-list} (matched by
+	 * {@link FileTransfer}) and {@code text/x-moz-url} (matched by
+	 * {@link URLTransfer}), and SWT preserves the source's target order so
+	 * {@code FileTransfer} is selected first and fails on {@code http(s)://}
+	 * URIs. Prefer {@link URLTransfer} when present in {@code event.dataTypes}.
+	 */
+	static void preferUrlTransfer(DropTargetEvent event) {
+		if (!"gtk".equals(SWT.getPlatform()) || event == null || event.dataTypes == null) {
+			return;
+		}
+		if (URLTransfer.getInstance()
+			.isSupportedType(event.currentDataType)) {
+			return;
+		}
+		for (TransferData td : event.dataTypes) {
+			if (URLTransfer.getInstance()
+				.isSupportedType(td)) {
+				event.currentDataType = td;
+				return;
+			}
+		}
+	}
+
+	static boolean hasDropTarget(Object target, Class<?> type) {
+		if (target == null || type == null) {
+			return false;
+		}
+		try {
+			target.getClass()
+				.getMethod(DROP_TARGET, type);
+			return true;
+		} catch (NoSuchMethodException e) {
+			if (type == File[].class) {
+				try {
+					target.getClass()
+						.getMethod(DROP_TARGET, File.class);
+					return true;
+				} catch (NoSuchMethodException e2) {
+					return false;
+				}
+			}
+			return false;
+		}
+	}
+
+	static boolean invokeDropTarget(Object target, Object java) throws Exception {
+		if (target == null || java == null) {
+			return false;
+		}
+		try {
+			Method m = target.getClass()
+				.getMethod(DROP_TARGET, java.getClass());
+			return Boolean.TRUE.equals(m.invoke(target, java));
+		} catch (NoSuchMethodException e) {
+			if (java instanceof File[] files) {
+				try {
+					Method m = target.getClass()
+						.getMethod(DROP_TARGET, File.class);
+					boolean accepted = false;
+					for (File file : files) {
+						if (file != null && Boolean.TRUE.equals(m.invoke(target, file))) {
+							accepted = true;
+						}
+					}
+					return accepted;
+				} catch (NoSuchMethodException e2) {
+					return false;
+				}
+			}
+			return false;
+		}
+	}
+
+	/**
 	 * Handle the drop on targets that understand drops.
 	 *
 	 * @param target The current target
@@ -1293,11 +1396,7 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 	boolean canDrop(Object target, TransferData data) {
 		try {
 			Class<?> type = toJavaType(data);
-			if (type != null) {
-				target.getClass()
-					.getMethod(DROP_TARGET, type);
-				return true;
-			}
+			return hasDropTarget(target, type);
 		} catch (Exception e) {
 			// Ignore
 		}
@@ -1315,22 +1414,15 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 	 */
 	boolean performDrop(Object target, TransferData data, Object dropped) {
 		try {
-			Object java = toJava(data);
+			Object java = toJava(data, dropped);
 			if (java == null) {
 				java = toJava(dropped);
 				if (java == null)
 					return false;
 			}
 
-			try {
-				Method m = target.getClass()
-					.getMethod(DROP_TARGET, java.getClass());
-				Boolean invoke = (Boolean) m.invoke(target, java);
-				if (!invoke)
-					return false;
-			} catch (NoSuchMethodException e) {
+			if (!invokeDropTarget(target, java))
 				return false;
-			}
 
 			RepositoryPlugin repositoryPlugin = getRepositoryPlugin(target);
 			if (repositoryPlugin != null && repositoryPlugin instanceof Refreshable)
@@ -1424,30 +1516,41 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 	 * @throws Exception upon error
 	 */
 	Object toJava(TransferData data) throws Exception {
+		return toJava(data, null);
+	}
+
+	Object toJava(TransferData data, Object dropped) throws Exception {
 		LocalSelectionTransfer local = LocalSelectionTransfer.getTransfer();
 		if (local.isSupportedType(data)) {
-			ISelection selection = LocalSelectionTransfer.getTransfer()
-				.getSelection();
+			ISelection selection = (dropped instanceof ISelection s) ? s : local.getSelection();
 			if (selection instanceof IStructuredSelection) {
 				Object firstElement = ((IStructuredSelection) selection).getFirstElement();
-				if (firstElement instanceof IFile) {
-					IFile f = (IFile) firstElement;
-					return f.getLocationURI();
+				if (firstElement instanceof IFile f) {
+					IPath location = f.getLocation();
+					if (location == null) {
+						location = f.getRawLocation();
+					}
+					return location != null ? location.toFile() : null;
 				}
 			}
 		}
 		if (URLTransfer.getInstance()
-			.isSupportedType(data))
-			return Converter.cnv(URI.class, URLTransfer.getInstance()
-				.nativeToJava(data));
-		else if (FileTransfer.getInstance()
 			.isSupportedType(data)) {
-			return Converter.cnv(File[].class, FileTransfer.getInstance()
-				.nativeToJava(data));
+			Object raw = (dropped != null) ? dropped
+				: URLTransfer.getInstance()
+					.nativeToJava(data);
+			return Converter.cnv(URI.class, raw);
+		} else if (FileTransfer.getInstance()
+			.isSupportedType(data)) {
+			Object raw = (dropped != null) ? dropped
+				: FileTransfer.getInstance()
+					.nativeToJava(data);
+			return Converter.cnv(File[].class, raw);
 		} else if (TextTransfer.getInstance()
 			.isSupportedType(data)) {
-			return TextTransfer.getInstance()
-				.nativeToJava(data);
+			return (dropped != null) ? dropped
+				: TextTransfer.getInstance()
+					.nativeToJava(data);
 		}
 		// Need to write the transfer code since the ImageTransfer turns it into
 		// something very Eclipsy
@@ -1557,6 +1660,133 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 			a.setToolTipText(definition.file.getAbsolutePath());
 			return a;
 		}));
+	}
+
+	private void addPomMenuEntry(RepositoryPlugin rp, HierarchicalMenu hmenu) {
+		if (rp == null || (!hasDropTarget(rp, URI.class) && !hasDropTarget(rp, File.class))) {
+			return;
+		}
+		hmenu.add(new HierarchicalLabel<Action>("Add POM...", label -> {
+			Action a = new Action(label.getLeaf()) {
+				@Override
+				public void run() {
+					promptAndAddPom(rp);
+				}
+			};
+			a.setDescription("Add a GAV to this repository index from a remote POM URL or local POM file.");
+			return a;
+		}));
+	}
+
+	private void promptAndAddPom(RepositoryPlugin rp) {
+		Shell shell = getSite().getShell();
+		AddPomDialog dialog = new AddPomDialog(shell, rp.getName());
+		if (dialog.open() != Window.OK) {
+			return;
+		}
+		String input = dialog.getPomLocation();
+		if (input == null || input.isBlank()) {
+			return;
+		}
+		try {
+			Object targetArg = parsePomInput(input);
+			if (invokeDropTarget(rp, targetArg)) {
+				if (rp instanceof Refreshable refreshable) {
+					Central.refreshPlugin(refreshable);
+				}
+				viewer.refresh(rp, true);
+			} else {
+				MessageDialog.openWarning(shell, "Add POM",
+					"Could not add POM from \"" + input + "\" to repository \"" + rp.getName()
+						+ "\". Ensure it is a valid pom.xml or *.pom file/URL.");
+			}
+		} catch (Exception e) {
+			MessageDialog.openError(shell, "Add POM",
+				"Failed to add POM from \"" + input + "\": " + e.getMessage());
+		}
+	}
+
+	static Object parsePomInput(String input) throws Exception {
+		String trimmed = input.trim();
+		if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("file:")) {
+			return Converter.cnv(URI.class, trimmed);
+		}
+		return new File(trimmed);
+	}
+
+	private static class AddPomDialog extends TitleAreaDialog {
+
+		private final String	repoName;
+		private Text			locationText;
+		private String			pomLocation;
+
+		AddPomDialog(Shell parentShell, String repoName) {
+			super(parentShell);
+			this.repoName = repoName;
+		}
+
+		@Override
+		public void create() {
+			super.create();
+			setTitle("Add POM to " + repoName);
+			setMessage("Enter a remote POM URL or browse for a local pom.xml / *.pom file.");
+			updateOkEnabled();
+		}
+
+		@Override
+		protected Control createDialogArea(Composite parent) {
+			Composite area = (Composite) super.createDialogArea(parent);
+			Composite container = new Composite(area, SWT.NONE);
+			container.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
+			container.setLayout(new GridLayout(3, false));
+
+			Label label = new Label(container, SWT.NONE);
+			label.setText("POM URL or file:");
+
+			locationText = new Text(container, SWT.BORDER);
+			GridData gd = new GridData(SWT.FILL, SWT.CENTER, true, false);
+			gd.widthHint = 400;
+			locationText.setLayoutData(gd);
+			locationText.addModifyListener(e -> updateOkEnabled());
+
+			Button browse = new Button(container, SWT.PUSH);
+			browse.setText("Browse...");
+			browse.addSelectionListener(new SelectionAdapter() {
+				@Override
+				public void widgetSelected(SelectionEvent e) {
+					FileDialog fd = new FileDialog(getShell(), SWT.OPEN);
+					fd.setText("Select POM File");
+					fd.setFilterExtensions(new String[] {
+						"*.pom;pom.xml", "*.*"
+					});
+					String selected = fd.open();
+					if (selected != null) {
+						locationText.setText(selected);
+					}
+				}
+			});
+
+			return area;
+		}
+
+		private void updateOkEnabled() {
+			Button ok = getButton(IDialogConstants.OK_ID);
+			if (ok != null) {
+				ok.setEnabled(locationText != null && !locationText.getText()
+					.isBlank());
+			}
+		}
+
+		@Override
+		protected void okPressed() {
+			pomLocation = locationText.getText()
+				.trim();
+			super.okPressed();
+		}
+
+		String getPomLocation() {
+			return pomLocation;
+		}
 	}
 
 	/**
