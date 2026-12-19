@@ -1,0 +1,23 @@
+// Redirect Maven Central to BND_MAVEN_CENTRAL when set (used in CI to avoid HTTP 429 rate limits).
+def mirrorUrl = System.getenv("BND_MAVEN_CENTRAL")
+if (mirrorUrl) {
+	def rewrite = { RepositoryHandler repos ->
+		repos.configureEach { ArtifactRepository repo ->
+			if (repo instanceof MavenArtifactRepository) {
+				def url = repo.url?.toString()
+				if (url != null && (url.startsWith("https://repo.maven.apache.org/maven2") || url.startsWith("https://repo1.maven.org/maven2"))) {
+					repo.setUrl(mirrorUrl)
+				}
+			}
+		}
+	}
+	gradle.beforeSettings { Settings settings ->
+		rewrite(settings.buildscript.repositories)
+		rewrite(settings.pluginManagement.repositories)
+		rewrite(settings.dependencyResolutionManagement.repositories)
+	}
+	gradle.allprojects { Project p ->
+		rewrite(p.buildscript.repositories)
+		rewrite(p.repositories)
+	}
+}

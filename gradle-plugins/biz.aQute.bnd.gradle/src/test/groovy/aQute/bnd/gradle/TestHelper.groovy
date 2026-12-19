@@ -35,9 +35,12 @@ class TestHelper {
 
 	private static GradleRunner runner(String version, boolean agent = true) {
 		GradleRunner runner = GradleRunner.create()
-		String testKitDir = System.getProperty("bnd.testkit.dir")
-		if (agent && testKitDir != null) {
-			// Gradle user home of the TestKit daemons, configured with the JaCoCo agent
+		String testKitDir = agent ? System.getProperty("bnd.testkit.jacoco.dir") : null
+		if (testKitDir == null) {
+			testKitDir = System.getProperty("bnd.testkit.dir")
+		}
+		if (testKitDir != null) {
+			// Gradle user home of the TestKit daemons (with JaCoCo agent when coverage is enabled)
 			runner = runner.withTestKitDir(new File(testKitDir))
 		}
 		if (System.getProperty("org.gradle.warning.mode") == "fail") {
