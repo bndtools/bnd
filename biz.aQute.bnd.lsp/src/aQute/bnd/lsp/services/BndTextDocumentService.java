@@ -51,12 +51,15 @@ import org.slf4j.LoggerFactory;
 
 import aQute.bnd.build.Project;
 import aQute.bnd.build.Workspace;
+import aQute.bnd.header.Parameters;
 import aQute.bnd.lsp.models.BndDocumentModel;
 import aQute.bnd.lsp.models.BndHeaderClause;
 import aQute.bnd.lsp.models.BndHeaderEntry;
 import aQute.bnd.lsp.models.BndToken;
 import aQute.bnd.lsp.models.BndTokenType;
+import aQute.bnd.osgi.Processor;
 import aQute.bnd.properties.BadLocationException;
+import aQute.lib.io.IO;
 
 public class BndTextDocumentService implements TextDocumentService {
 	private static final Logger						logger			= LoggerFactory
@@ -306,13 +309,34 @@ public class BndTextDocumentService implements TextDocumentService {
 			if (entry.getKey()
 				.equals("-include") || entry.getKey()
 					.equals("include")) {
-				for (BndHeaderClause clause : entry.getClauses()) {
-					File target = new File(docFile.getParentFile(), clause.getName());
-					if (target.isFile()) {
-						Location loc = new Location(target.toURI()
-							.toString(), new Range(new Position(0, 0), new Position(0, 0)));
-						return Either.forLeft(Collections.singletonList(loc));
+				String value = workspaceManager.expandMacro(entry.getValue(), docFile);
+				if (value == null) {
+					value = entry.getValue();
+				}
+				List<Location> locations = new ArrayList<>();
+				for (String clause : new Parameters(value).keySet()) {
+					String path = Processor.removeDuplicateMarker(clause);
+					while (path.startsWith("-") || path.startsWith("~")) {
+						path = path.substring(1)
+							.trim();
 					}
+					if (path.isEmpty()) {
+						continue;
+					}
+					File target = IO.getFile(docFile.getAbsoluteFile()
+						.getParentFile(), path)
+						.toPath()
+						.toAbsolutePath()
+						.normalize()
+						.toFile();
+					if (target.isFile()) {
+						locations.add(new Location(target.toPath()
+							.toUri()
+							.toString(), new Range(new Position(0, 0), new Position(0, 0))));
+					}
+				}
+				if (!locations.isEmpty()) {
+					return Either.forLeft(locations);
 				}
 			}
 

@@ -93,7 +93,10 @@ public class BndHoverProvider {
 			}
 			File included = IO.getFile(file.getAbsoluteFile()
 				.getParentFile(), path)
-				.getAbsoluteFile();
+				.toPath()
+				.toAbsolutePath()
+				.normalize()
+				.toFile();
 			if (included.isFile()) {
 				md.append("- [`")
 					.append(included.getPath())

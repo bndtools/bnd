@@ -135,10 +135,8 @@ public class BndCompletionProvider {
 
 	private void addMacroCompletions(List<CompletionItem> items, File targetFile) {
 		Map<String, String> macros = new TreeMap<>(builderMacros());
-		Processor processor = targetFile == null ? null : workspaceManager.getProjectForFile(targetFile);
-		if (processor == null && targetFile != null) {
-			processor = workspaceManager.getWorkspaceForFile(targetFile);
-		}
+		macros.putIfAbsent(".", "Directory of the current bnd file");
+		Processor processor = targetFile == null ? null : workspaceManager.getProcessorForFile(targetFile);
 		if (processor != null) {
 			try {
 				processor.getReplacer()

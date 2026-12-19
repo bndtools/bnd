@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import aQute.bnd.lsp.models.BndDocumentModel;
+import aQute.lib.io.IO;
 
 public class BndHoverProviderTest {
 
@@ -84,5 +85,79 @@ public class BndHoverProviderTest {
 		assertThat(hover).isNotNull();
 		MarkupContent content = hover.getContents().getRight();
 		assertThat(content.getValue()).contains("${tstamp}");
+	}
+
+	@Test
+	public void testIncludeHoverResolvesHereMacroInStandaloneBndrunWithoutWorkspace(@TempDir Path dir) throws Exception {
+		Path shared = Files.createDirectories(dir.resolve("shared"));
+		Path base = shared.resolve("base.bndrun");
+		Files.writeString(base, "-standalone: true\n");
+		Path platform = shared.resolve("platform.bndrun");
+		Files.writeString(platform, "-runvm.platform: -XstartOnFirstThread\n");
+
+		Path appDir = Files.createDirectories(dir.resolve("app"));
+		Path common = appDir.resolve("common.bndrun");
+		Files.writeString(common, "-include: ~${.}/../shared/base.bndrun\n");
+		Path launch = appDir.resolve("launch.bndrun");
+		String text = "-include: ${.}/common.bndrun, ${.}/../shared/platform.bndrun\n";
+		Files.writeString(launch, text);
+
+		String uri = launch.toUri()
+			.toString();
+		BndWorkspaceManager wsManager = new BndWorkspaceManager();
+		try {
+			BndHoverProvider provider = new BndHoverProvider(wsManager);
+			BndDocumentModel model = new BndDocumentModel(uri, text);
+
+			String onHere = provider
+				.provideHover(model, new HoverParams(new TextDocumentIdentifier(uri), new Position(0, 12)))
+				.getContents()
+				.getRight()
+				.getValue();
+			String commonLink = "[`" + common.toFile()
+				.getAbsolutePath() + "`](" + common.toUri() + ")";
+			String platformLink = "[`" + platform.toFile()
+				.getAbsolutePath() + "`](" + platform.toUri() + ")";
+			assertThat(onHere).contains("Macro `${.}`", "**Live Evaluation:**", IO.absolutePath(appDir.toFile()),
+				commonLink, platformLink)
+				.doesNotContain("${.}/common.bndrun")
+				.doesNotContain("does not exist");
+		} finally {
+			wsManager.shutdown();
+		}
+	}
+
+	@Test
+	public void testHoverEvaluatesHereAndIncludedPropertyInBndFileWithoutWorkspace(@TempDir Path dir) throws Exception {
+		Path shared = dir.resolve("shared.bnd");
+		Files.writeString(shared, "greeting: hello-standalone\n");
+		Path file = dir.resolve("standalone.bnd");
+		String text = "-include: ${.}/shared.bnd\nMessage: ${greeting} at ${basedir}\n";
+		Files.writeString(file, text);
+
+		String uri = file.toUri()
+			.toString();
+		BndWorkspaceManager wsManager = new BndWorkspaceManager();
+		try {
+			BndHoverProvider provider = new BndHoverProvider(wsManager);
+			BndDocumentModel model = new BndDocumentModel(uri, text);
+
+			String onGreeting = provider
+				.provideHover(model, new HoverParams(new TextDocumentIdentifier(uri), new Position(1, 13)))
+				.getContents()
+				.getRight()
+				.getValue();
+			assertThat(onGreeting).contains("Macro `${greeting}`", "**Live Evaluation:**", "hello-standalone");
+
+			String onBasedir = provider
+				.provideHover(model, new HoverParams(new TextDocumentIdentifier(uri), new Position(1, 28)))
+				.getContents()
+				.getRight()
+				.getValue();
+			assertThat(onBasedir).contains("Macro `${basedir}`", "**Live Evaluation:**",
+				IO.absolutePath(dir.toFile()));
+		} finally {
+			wsManager.shutdown();
+		}
 	}
 }

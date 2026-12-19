@@ -25,6 +25,7 @@ import aQute.bnd.osgi.Constants;
 import aQute.bnd.osgi.Macro;
 import aQute.bnd.osgi.Processor;
 import aQute.bnd.service.RepositoryPlugin;
+import aQute.lib.io.IO;
 
 public class BndWorkspaceManager {
 	private static final Logger					logger		= LoggerFactory.getLogger(BndWorkspaceManager.class);
@@ -198,18 +199,57 @@ public class BndWorkspaceManager {
 	}
 
 	public String expandMacro(String macroExpression, File file) {
+		if (macroExpression == null)
+			return null;
+		String expr = replaceHere(macroExpression, file);
 		Processor processor = getProcessorForFile(file);
+		Processor owned = null;
 		if (processor == null) {
-			processor = new Processor();
+			owned = new Processor();
+			if (file != null) {
+				File abs = file.getAbsoluteFile();
+				if (abs.isFile()) {
+					owned.setProperties(abs);
+				} else if (abs.getParentFile() != null) {
+					owned.setBase(abs.getParentFile());
+				}
+			}
+			processor = owned;
 		}
 
 		try {
 			Macro macro = new Macro(processor);
-			return macro.process(macroExpression);
+			return macro.process(expr);
 		} catch (Exception e) {
 			logger.debug("Macro expansion error: {}", macroExpression, e);
 			return null;
+		} finally {
+			if (owned != null) {
+				try {
+					owned.close();
+				} catch (Exception e) {
+					// ignore
+				}
+			}
 		}
+	}
+
+	/**
+	 * Replaces {@code ${.}} the same way {@code UTF8Properties.replaceHere}
+	 * does when bnd loads a properties file. {@code Macro} itself does not
+	 * handle {@code .}, so raw editor text passed to {@link #expandMacro}
+	 * would otherwise leave {@code ${.}} unexpanded.
+	 */
+	static String replaceHere(String expression, File file) {
+		if (file == null || !expression.contains("${.}"))
+			return expression;
+		File parent = file.getAbsoluteFile()
+			.getParentFile();
+		String here = parent == null ? "." : IO.absolutePath(parent);
+		if (here.endsWith("/")) {
+			here += ".";
+		}
+		return expression.replace("${.}", here);
 	}
 
 	public void closeMissingWorkspaces() {
