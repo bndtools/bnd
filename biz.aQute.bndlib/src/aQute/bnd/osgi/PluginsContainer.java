@@ -112,7 +112,7 @@ public class PluginsContainer extends AbstractSet<Object> implements Set<Object>
 					.getImplementations(this.serviceClass, this.attrs);
 				implementations.accept(
 					ok -> ok.forEach(p -> {
-						logger.debug("Customizing external plugin {} with [{}]", p, this.attrs);
+						logger.debug("Customizing external plugin {}", p.getClass().getName());
 						processor.customize(p, this.attrs, PluginsContainer.this);
 					}),
 					error -> {
@@ -513,8 +513,8 @@ public class PluginsContainer extends AbstractSet<Object> implements Set<Object>
 						.get(Constants.PLUGINPATH_URL_ATTR);
 					if (url != null) {
 						try {
-							logger.debug("downloading {} to {}", url, f.getAbsoluteFile());
 							URL u = new URL(url);
+							logger.debug("downloading {} to {}", SecretRedactor.redactUrl(u), f.getAbsoluteFile());
 							/*
 							 * Copy the url to the file
 							 */
@@ -543,16 +543,17 @@ public class PluginsContainer extends AbstractSet<Object> implements Set<Object>
 									if (!Arrays.equals(sha1, filesha1)) {
 										processor.error(
 											"Plugin path: %s, specified url %s and a sha1 but the file does not match the sha",
-											entry.getKey(), url);
+											entry.getKey(), SecretRedactor.redactUrl(u));
 									}
 								} else {
 									processor.error(
 										"Plugin path: %s, specified url %s and a sha1 '%s' but this is not a hexadecimal",
-										entry.getKey(), url, digest);
+										entry.getKey(), SecretRedactor.redactUrl(u), digest);
 								}
 							}
 						} catch (Exception e) {
-							processor.exception(e, "Failed to download plugin %s from %s", entry.getKey(), url);
+							processor.error("Failed to download plugin %s (%s)", entry.getKey(),
+								e.getClass().getName());
 							continue nextClause;
 						}
 					} else {
@@ -597,14 +598,14 @@ public class PluginsContainer extends AbstractSet<Object> implements Set<Object>
 			return plugin;
 		} catch (NoClassDefFoundError e) {
 			if (!ignoreError)
-				processor.exception(e, "Failed to load plugin %s;%s", className, attrs);
+				processor.exception(e, "Failed to load plugin %s", className);
 		} catch (ClassNotFoundException e) {
 			if (!ignoreError)
-				processor.exception(e, "Failed to load plugin %s;%s", className, attrs);
+				processor.exception(e, "Failed to load plugin %s", className);
 		} catch (Error e) {
 			throw e;
 		} catch (Throwable e) {
-			processor.exception(e, "Unexpected error loading plugin %s-%s", className, attrs);
+			processor.error("Unexpected error loading plugin %s (%s)", className, e.getClass().getName());
 		}
 		return null;
 	}

@@ -104,6 +104,7 @@ import aQute.bnd.osgi.Jar;
 import aQute.bnd.osgi.Macro;
 import aQute.bnd.osgi.Processor;
 import aQute.bnd.osgi.Resource;
+import aQute.bnd.osgi.SecretRedactor;
 import aQute.bnd.osgi.Verifier;
 import aQute.bnd.osgi.eclipse.EclipseClasspath;
 import aQute.bnd.print.JarPrinter;
@@ -1930,8 +1931,9 @@ public class bnd extends Processor {
 			}
 
 			if (options.flattened()) {
-				@SuppressWarnings("rawtypes")
-				Map fp = project.getFlattenedProperties();
+				Map<String, String> fp = new LinkedHashMap<>();
+				project.getFlattenedProperties().forEach((key, value) -> fp.put(key.toString(),
+					SecretRedactor.redactProperty(key.toString(), value.toString(), true)));
 				Justif j = new Justif(140, 40, 44, 48, 100);
 				j.table(fp, "-");
 				out.println(j.wrap());
@@ -1948,6 +1950,23 @@ public class bnd extends Processor {
 	private void report(Justif justif, String string, Processor processor) throws Exception {
 		Map<String, Object> table = new LinkedHashMap<>();
 		processor.report(table);
+		Map<String, String> properties = new LinkedHashMap<>();
+		processor.getProperties().forEach((key, value) -> properties.put(key.toString(),
+			SecretRedactor.redactProperty(key.toString(), value.toString(), false)));
+		table.put("Properties", properties.entrySet());
+		if (table.get("Plugins") instanceof Collection<?> plugins) {
+			table.put("Plugins", plugins.stream().map(plugin -> plugin.getClass().getName()).toList());
+		}
+		if (table.get("Repos") instanceof Collection<?> repos) {
+			table.put("Repos", repos.stream().map(repo -> repo instanceof RepositoryPlugin plugin
+				? plugin.getName() : repo.getClass().getName()).toList());
+		}
+		for (String field : List.of("RunVM", "RunProgramArgs")) {
+			Object value = table.get(field);
+			if (value != null && SecretRedactor.isSensitiveExpression(value.toString())) {
+				table.put(field, SecretRedactor.HIDDEN);
+			}
+		}
 		Justif j = new Justif(140, 40, 44, 48, 100);
 		j.formatter()
 			.format("$-\n%s %s\n$-\n", string, processor);

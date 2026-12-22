@@ -88,6 +88,7 @@ import aQute.bnd.exceptions.Exceptions;
 import aQute.bnd.help.Syntax;
 import aQute.bnd.osgi.Processor;
 import aQute.bnd.osgi.Processor.PropertyKey;
+import aQute.bnd.osgi.SecretRedactor;
 import bndtools.central.Central;
 import bndtools.editor.completion.BndSourceViewerConfiguration;
 import bndtools.editor.completion.TooltipInput;
@@ -109,6 +110,7 @@ public class BndSourceEffectivePage extends FormPage {
 	private Button			toggleButton;
 	private Button			showExpandedValuesButton;
 	private Button			showMergedPropertiesButton;
+	private Button			showSecretsButton;
 	private Composite		viewersComposite;
 	private StackLayout		stackLayout;
 	private boolean			loading;
@@ -145,6 +147,17 @@ public class BndSourceEffectivePage extends FormPage {
 			"Groups all instructions by the stem of the property, which previews how bnd sees the instructions under the hood.");
 		showMergedPropertiesButton.setSelection(true);
 		showMergedPropertiesButton.setEnabled(true);
+
+		showSecretsButton = toolkit.createButton(body, "Show secrets", SWT.CHECK);
+		showSecretsButton.setToolTipText("Reveal secrets in the Effective view. Take care when sharing your screen.");
+		showSecretsButton.addSelectionListener(new SelectionAdapter() {
+			@Override
+			public void widgetSelected(SelectionEvent e) {
+				loading = false;
+				update();
+				tableViewer.refresh();
+			}
+		});
 
 		// Create composite for viewers
 		viewersComposite = toolkit.createComposite(body);
@@ -406,7 +419,8 @@ public class BndSourceEffectivePage extends FormPage {
 			boolean showExpandedValues = showExpandedValuesButton.getSelection();
 			boolean showMerged = showMergedPropertiesButton.getSelection();
 
-			List<PropertyRow> rows = computeEffectiveRows(this::getProperties, showExpandedValues, showMerged);
+			List<PropertyRow> rows = computeEffectiveRows(this::getProperties, showExpandedValues, showMerged,
+				showSecretsButton.getSelection());
 			return formatEffectiveSource(rows);
 		} catch (Exception e) {
 			throw Exceptions.duck(e);
@@ -638,7 +652,8 @@ public class BndSourceEffectivePage extends FormPage {
 		try {
 			boolean showExpandedValues = showExpandedValuesButton.getSelection();
 			boolean showMerged = showMergedPropertiesButton.getSelection();
-			return computeEffectiveRows(this::getProperties, showExpandedValues, showMerged).toArray();
+			return computeEffectiveRows(this::getProperties, showExpandedValues, showMerged,
+				showSecretsButton.getSelection()).toArray();
 		} catch (Exception e) {
 			throw Exceptions.duck(e);
 		}
@@ -667,6 +682,11 @@ public class BndSourceEffectivePage extends FormPage {
 
 	static List<PropertyRow> computeEffectiveRows(Supplier<Processor> processorSupplier, boolean showExpandedValues,
 		boolean showMerged) {
+		return computeEffectiveRows(processorSupplier, showExpandedValues, showMerged, false);
+	}
+
+	static List<PropertyRow> computeEffectiveRows(Supplier<Processor> processorSupplier, boolean showExpandedValues,
+		boolean showMerged, boolean showSecrets) {
 		boolean merged = showExpandedValues && showMerged;
 		Processor initial = processorSupplier.get();
 		List<PropertyKey> visible = PropertyKey.findVisible(initial.getPropertyKeys(k -> true));
@@ -679,10 +699,15 @@ public class BndSourceEffectivePage extends FormPage {
 					Processor p = processorSupplier.get();
 					String value = showExpandedValues ? p.getProperty(k.key()) : k.getRawValue();
 					value = value == null ? "" : value;
-					String formatted = BndEditModel.format(k.key(), value);
+					if (!showSecrets) {
+						value = SecretRedactor.redactProperty(k.key(), value, showExpandedValues);
+					}
+					String formatted = SecretRedactor.HIDDEN.equals(value) ? value : BndEditModel.format(k.key(), value);
 					String tooltip = formatted == null ? value : formatted;
 					List<String> provList = provenance != null ? List.of(provenance) : List.of();
-					return new PropertyRow(k.key(), value, provList, tooltip, p.getErrors());
+					List<String> errors = showSecrets ? p.getErrors()
+						: p.getErrors().stream().map(SecretRedactor::redactDiagnostic).toList();
+					return new PropertyRow(k.key(), value, provList, tooltip, errors);
 				})
 				.toList();
 		}
@@ -740,6 +765,9 @@ public class BndSourceEffectivePage extends FormPage {
 				value = p.get(key);
 			}
 			value = value == null ? "" : value;
+			if (!showSecrets) {
+				value = SecretRedactor.redactProperty(key, value, true);
+			}
 
 			List<String> provList = new ArrayList<>(entry.getValue()
 				.stream()
@@ -748,9 +776,11 @@ public class BndSourceEffectivePage extends FormPage {
 				.filter(prov -> prov != null)
 				.collect(Collectors.toCollection(LinkedHashSet::new)));
 
-			String formatted = BndEditModel.format(key, value);
+			String formatted = SecretRedactor.HIDDEN.equals(value) ? value : BndEditModel.format(key, value);
 			String tooltip = formatted == null ? value : formatted;
-			rows.add(new PropertyRow(key, value, provList, tooltip, p.getErrors()));
+			List<String> errors = showSecrets ? p.getErrors()
+				: p.getErrors().stream().map(SecretRedactor::redactDiagnostic).toList();
+			rows.add(new PropertyRow(key, value, provList, tooltip, errors));
 		}
 		return rows;
 	}

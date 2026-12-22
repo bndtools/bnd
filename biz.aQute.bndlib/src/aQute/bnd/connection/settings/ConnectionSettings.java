@@ -38,6 +38,7 @@ import aQute.bnd.http.HttpClient;
 import aQute.bnd.osgi.Constants;
 import aQute.bnd.osgi.Processor;
 import aQute.bnd.osgi.Processor.FileLine;
+import aQute.bnd.osgi.SecretRedactor;
 import aQute.bnd.service.url.ProxyHandler;
 import aQute.bnd.service.url.URLConnectionHandler;
 import aQute.bnd.url.BasicAuthentication;
@@ -170,8 +171,7 @@ public class ConnectionSettings {
 						String variable = attrs.get("var");
 						if (variable == null) {
 							processor.error(
-								"Specified -connection-settings: %s, with 'env' but the 'var' parameter was not found",
-								connectionSettings);
+								"Specified -connection-settings with 'env' but the 'var' parameter was not found");
 						} else {
 							String value = System.getenv(variable);
 							if (value != null) {
@@ -182,8 +182,8 @@ public class ConnectionSettings {
 							} else {
 								if (!ignoreError) {
 									processor.error(
-										"Specified -connection-settings: %s, but no such environment variable %s is found",
-										connectionSettings, variable);
+										"Specified -connection-settings, but no such environment variable %s is found",
+										variable);
 								}
 							}
 						}
@@ -221,7 +221,7 @@ public class ConnectionSettings {
 	 * @throws Exception
 	 */
 	private void parseServer(Attrs value) throws Exception {
-		parsed.add("direct: " + value);
+		parsed.add("direct: " + SecretRedactor.HIDDEN);
 		ServerDTO server = Converter.cnv(ServerDTO.class, value);
 		if (isBasicAuth(server) || isBearerAuth(server) || isPrivateKey(server) || isHttpsVerification(server)) {
 
@@ -627,14 +627,16 @@ public class ConnectionSettings {
 	}
 
 	public void report(Formatter f) {
-		f.format("-connection-settings          %s%n", processor.getProperty(CONNECTION_SETTINGS, "<>"));
+		String settings = processor.getProperty(CONNECTION_SETTINGS);
+		f.format("-connection-settings          %s%n",
+			settings == null ? "<>" : SecretRedactor.redactProperty(CONNECTION_SETTINGS, settings, true));
 		f.format("Parsed files:%n");
 
 		getParsedFiles().forEach(file -> f.format("   %s%n", file));
 
 		getServerDTOs().forEach(server -> {
 			f.format("%n");
-			f.format("Id                  %s%n", server.id);
+			f.format("Id                  %s%n", SecretRedactor.redactProperty("url", server.id, true));
 			f.format("Username            %s%n", server.username);
 			f.format("Password            %s%n", server.password == null ? "<>" : "*******");
 			f.format("Private Key         %s%n", server.privateKey == null ? "<>" : "*******");
