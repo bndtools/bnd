@@ -38,6 +38,26 @@ class BndSourceEffectivePageTest {
 	}
 
 	@Test
+	void secretsAreHiddenUnlessExplicitlyRevealed() throws Exception {
+		try (Processor owner = new Processor()) {
+			owner.setProperty("repo.password", "example-secret");
+			owner.setProperty("-connection-settings", "server;id=example;password=example-secret");
+			owner.setProperty("repo.token", "${env;TEST_TOKEN}");
+			var hidden = BndSourceEffectivePage.computeEffectiveRows(processorSupplier(owner), true, false);
+			assertThat(hidden.toString()).doesNotContain("example-secret");
+			assertThat(BndSourceEffectivePage.formatEffectiveSource(hidden)).doesNotContain("example-secret");
+			assertThat(BndHover.syntaxHoverText("repo.password", owner)).doesNotContain("example-secret");
+			var revealed = BndSourceEffectivePage.computeEffectiveRows(processorSupplier(owner), true, false, true);
+			assertThat(revealed.toString()).contains("example-secret");
+			var raw = BndSourceEffectivePage.computeEffectiveRows(processorSupplier(owner), false, false);
+			assertThat(raw).anySatisfy(row -> {
+				assertThat(row.title()).isEqualTo("repo.token");
+				assertThat(row.value()).isEqualTo("${env;TEST_TOKEN}");
+			});
+		}
+	}
+
+	@Test
 	void decoratorOnlyDisplaysMergedDecoratorAndOmitsEmptyBase() throws Exception {
 		Path bndFile = tempDir.resolve("test.bndrun");
 		Files.writeString(bndFile, """

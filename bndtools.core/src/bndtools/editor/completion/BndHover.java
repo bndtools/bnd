@@ -25,6 +25,7 @@ import org.eclipse.swt.widgets.Shell;
 import aQute.bnd.build.model.BndEditModel;
 import aQute.bnd.help.Syntax;
 import aQute.bnd.osgi.Processor;
+import aQute.bnd.osgi.SecretRedactor;
 
 public class BndHover extends DefaultTextHover implements ITextHoverExtension, ITextHoverExtension2 {
 
@@ -129,7 +130,8 @@ public class BndHover extends DefaultTextHover implements ITextHoverExtension, I
 		}
 
 		if (value != null && !value.isEmpty()) {
-			String formatted = BndEditModel.format(stem, value);
+			value = SecretRedactor.redactProperty(key, value, true);
+			String formatted = SecretRedactor.HIDDEN.equals(value) ? value : BndEditModel.format(stem, value);
 			sb.append("\n")
 				.append(key)
 				.append("=")
@@ -140,7 +142,7 @@ public class BndHover extends DefaultTextHover implements ITextHoverExtension, I
 		if (errors != null && !errors.isEmpty()) {
 			sb.append("\n\n");
 			sb.append("Errors: ");
-			sb.append(errors);
+			sb.append(errors.stream().map(SecretRedactor::redactDiagnostic).toList());
 		}
 
 		return sb.toString();
@@ -182,6 +184,9 @@ public class BndHover extends DefaultTextHover implements ITextHoverExtension, I
 					.getProperties();
 
 				if (key.indexOf('$') >= 0) {
+					if (SecretRedactor.isSensitiveExpression(key)) {
+						return SecretRedactor.HIDDEN;
+					}
 
 					properties.setProperty(".", properties.getBase()
 						.getAbsolutePath());
@@ -193,6 +198,7 @@ public class BndHover extends DefaultTextHover implements ITextHoverExtension, I
 
 					return properties.getErrors()
 						.stream()
+						.map(SecretRedactor::redactDiagnostic)
 						.collect(Collectors.joining());
 				}
 
@@ -204,7 +210,7 @@ public class BndHover extends DefaultTextHover implements ITextHoverExtension, I
 				}
 
 			} catch (Exception e) {
-				return e + "";
+				return "Could not evaluate hover (" + e.getClass().getSimpleName() + ")";
 			}
 		}
 

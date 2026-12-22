@@ -87,13 +87,19 @@ public class BndLanguageServerTest {
 			params.setInitializationOptions(Map.of("workspaceTrusted", true));
 			server.initialize(params).get();
 			server.getTextDocumentService().didOpen(new DidOpenTextDocumentParams(
-				new TextDocumentItem(uri, "bnd", 3, "value: unsaved\n")));
+				new TextDocumentItem(uri, "bnd", 3, "value: unsaved\nrepo.password: example-secret\n")));
 			var result = (BndEffectivePropertiesService.Result) server.getWorkspaceService().executeCommand(request).get();
 			assertThat(result.documentVersion()).isEqualTo(3);
 			assertThat(result.rows()).anySatisfy(row -> {
 				assertThat(row.key()).isEqualTo("value");
 				assertThat(row.value()).isEqualTo("unsaved");
 			});
+			assertThat(result.toString()).doesNotContain("example-secret");
+			request.setArguments(List.of(Map.of("uri", uri, "documentVersion", 3, "showSecrets", true)));
+			assertThat(server.getWorkspaceService().executeCommand(request).get().toString()).contains("example-secret");
+			request.setArguments(List.of(Map.of("uri", uri, "documentVersion", 3)));
+			assertThat(server.getWorkspaceService().executeCommand(request).get().toString())
+				.doesNotContain("example-secret");
 			request.setArguments(List.of(Map.of("uri", uri, "documentVersion", 4)));
 			assertThat(server.getWorkspaceService().executeCommand(request).get().toString()).contains("staleDocument");
 		} finally {

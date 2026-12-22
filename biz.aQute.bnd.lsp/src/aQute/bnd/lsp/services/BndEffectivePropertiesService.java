@@ -18,6 +18,7 @@ import aQute.bnd.osgi.Constants;
 import aQute.bnd.osgi.Instructions;
 import aQute.bnd.osgi.Processor;
 import aQute.bnd.osgi.Processor.PropertyKey;
+import aQute.bnd.osgi.SecretRedactor;
 import aQute.lib.utf8properties.UTF8Properties;
 
 public class BndEffectivePropertiesService {
@@ -31,6 +32,11 @@ public class BndEffectivePropertiesService {
 		List<Row> rows, String effectiveSource, List<String> dependencies, List<String> diagnostics) {}
 
 	public Result evaluate(File file, String text, Integer version, boolean expanded, boolean merged) throws Exception {
+		return evaluate(file, text, version, expanded, merged, false);
+	}
+
+	public Result evaluate(File file, String text, Integer version, boolean expanded, boolean merged,
+		boolean showSecrets) throws Exception {
 		file = file.getCanonicalFile();
 		Snapshot snapshot = new Snapshot(file, text);
 		File root = file.getParentFile();
@@ -48,7 +54,7 @@ public class BndEffectivePropertiesService {
 				};
 			}
 			if (workspace != null && file.equals(workspace.getPropertiesFile().getCanonicalFile())) {
-				return collect(workspace, file, version, expanded, merged);
+				return collect(workspace, file, version, expanded, merged, showSecrets);
 			}
 			if (workspace != null && file.getParentFile().getParentFile().equals(root)
 				&& new File(file.getParentFile(), Project.BNDFILE).isFile()
@@ -60,7 +66,7 @@ public class BndEffectivePropertiesService {
 					}
 				}) {
 					if (file.getName().equals(Project.BNDFILE)) {
-						return collect(project, file, version, expanded, merged);
+						return collect(project, file, version, expanded, merged, showSecrets);
 					}
 					if (new Instructions(project.getProperty(Constants.SUB)).matches(file.getName())
 						&& !project.is(Constants.NOBUNDLES)) {
@@ -72,7 +78,7 @@ public class BndEffectivePropertiesService {
 						}) {
 							sub.setProperties(file);
 							sub.use(project);
-							return collect(sub, file, version, expanded, merged);
+							return collect(sub, file, version, expanded, merged, showSecrets);
 						}
 					}
 				}
@@ -97,7 +103,7 @@ public class BndEffectivePropertiesService {
 					return snapshot.load(source, this);
 				}
 			}) {
-				return collect(owner, file, version, expanded, merged);
+				return collect(owner, file, version, expanded, merged, showSecrets);
 			}
 		} finally {
 			if (workspace != null) {
@@ -106,7 +112,8 @@ public class BndEffectivePropertiesService {
 		}
 	}
 
-	private Result collect(Processor owner, File file, Integer version, boolean expanded, boolean merge) {
+	private Result collect(Processor owner, File file, Integer version, boolean expanded, boolean merge,
+		boolean showSecrets) {
 		boolean merged = expanded && merge;
 		List<PropertyKey> visible = PropertyKey.findVisible(owner.getPropertyKeys(key -> true));
 		Map<String, List<PropertyKey>> groups = new LinkedHashMap<>();
@@ -157,6 +164,9 @@ public class BndEffectivePropertiesService {
 		StringBuilder source = new StringBuilder();
 		List<String> diagnostics = new ArrayList<>(owner.getErrors());
 		diagnostics.addAll(owner.getWarnings());
+		if (!showSecrets) {
+			diagnostics = diagnostics.stream().map(SecretRedactor::redactDiagnostic).toList();
+		}
 		for (Map.Entry<String, List<PropertyKey>> entry : effectiveGroups.entrySet()) {
 			String key = entry.getKey();
 			List<String> errors = new ArrayList<>();
@@ -179,12 +189,18 @@ public class BndEffectivePropertiesService {
 				errors.add(String.valueOf(exception.getMessage()));
 			}
 			value = value == null ? "" : value;
+			if (!showSecrets) {
+				value = SecretRedactor.redactProperty(key, value, expanded);
+			}
 			String formatted = value;
 			try {
-				String candidate = BndEditModel.format(key, value);
+				String candidate = SecretRedactor.HIDDEN.equals(value) ? value : BndEditModel.format(key, value);
 				formatted = candidate == null ? value : candidate;
 			} catch (Exception exception) {
 				errors.add(String.valueOf(exception.getMessage()));
+			}
+			if (!showSecrets) {
+				errors.replaceAll(SecretRedactor::redactDiagnostic);
 			}
 			List<Provenance> provenances = entry.getValue().stream()
 				.map(property -> property.getProvenance().orElse("[unknown]"))

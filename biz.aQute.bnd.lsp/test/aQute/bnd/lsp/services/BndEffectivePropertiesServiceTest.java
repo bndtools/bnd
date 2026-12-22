@@ -22,6 +22,30 @@ class BndEffectivePropertiesServiceTest {
 	}
 
 	@Test
+	void secretsAreHiddenByDefaultAndRevealedOnlyOnRequest() throws Exception {
+		Path target = temporary.resolve("launch.bndrun");
+		Files.writeString(target, "");
+		String text = "-standalone: true\nrepo.password: example-secret\n"
+			+ "-connection-settings: server;id=example;password=example-secret\n"
+			+ "repo.token: ${env;TEST_TOKEN}\n";
+		var service = new BndEffectivePropertiesService();
+		var hidden = service.evaluate(target.toFile(), text, 1, true, true);
+		assertThat(hidden.toString()).doesNotContain("example-secret");
+		assertThat(hidden.rows()).anySatisfy(row -> {
+			assertThat(row.key()).isEqualTo("repo.password");
+			assertThat(row.value()).isEqualTo("<set-but-hidden>");
+			assertThat(row.formattedValue()).doesNotContain("example-secret");
+		});
+		var revealed = service.evaluate(target.toFile(), text, 1, true, true, true);
+		assertThat(revealed.toString()).contains("example-secret");
+		var raw = service.evaluate(target.toFile(), text, 1, false, false);
+		assertThat(raw.rows()).anySatisfy(row -> {
+			assertThat(row.key()).isEqualTo("repo.token");
+			assertThat(row.value()).isEqualTo("${env;TEST_TOKEN}");
+		});
+	}
+
+	@Test
 	void unsavedSnapshotReplacesDeletedPropertiesAndLoadsIncludes() throws Exception {
 		Files.createDirectories(temporary.resolve("cnf"));
 		Files.writeString(temporary.resolve("cnf/build.bnd"), "inherited: parent\noverride: parent\n");
