@@ -112,6 +112,16 @@ public class PluginTest {
 	}
 
 	@Test
+	public void missingPluginErrorsDoNotExposeAttributes() throws Exception {
+		try (Builder builder = new Builder()) {
+			builder.setProperty(Constants.PLUGIN, "missing.example.Plugin;.password=example-secret");
+			builder.getPlugins(Object.class);
+			assertThat(builder.getErrors()).isNotEmpty();
+			assertThat(builder.getErrors().toString()).contains("missing.example.Plugin").doesNotContain("example-secret");
+		}
+	}
+
+	@Test
 	public void testLoadPluginWithPath() {
 		Builder p = new Builder();
 		p.setProperty(Constants.PLUGIN, "thinlet.Thinlet;path:=jar/thinlet.jar");

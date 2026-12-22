@@ -9,6 +9,7 @@ import javax.net.ssl.HttpsURLConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import aQute.bnd.osgi.SecretRedactor;
 import aQute.lib.converter.Converter;
 import aQute.service.reporter.Reporter;
 
@@ -56,7 +57,7 @@ public class BearerAuthentication extends DefaultURLConnectionHandler {
 		if (connection instanceof HttpURLConnection && matches(connection) && oauth2Token != null) {
 			if (!(connection instanceof HttpsURLConnection))
 				logger.debug("using bearer authentication with http instead of https, this is very insecure: {}",
-					connection.getURL());
+					SecretRedactor.redactUrl(connection.getURL()));
 
 			connection.setRequestProperty(HEADER_AUTHORIZATION, authentication);
 		}
@@ -64,6 +65,6 @@ public class BearerAuthentication extends DefaultURLConnectionHandler {
 
 	@Override
 	public String toString() {
-		return "BearerAuthentication [oauth2Token=" + oauth2Token + "]";
+		return "BearerAuthentication [oauth2Token=" + (oauth2Token == null ? "<unset>" : "<set-but-hidden>") + "]";
 	}
 }

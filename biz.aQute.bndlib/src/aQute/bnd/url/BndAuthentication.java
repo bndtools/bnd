@@ -20,6 +20,7 @@ import javax.net.ssl.HttpsURLConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import aQute.bnd.osgi.SecretRedactor;
 import aQute.lib.base64.Base64;
 import aQute.lib.date.Dates;
 import aQute.lib.hex.Hex;
@@ -81,7 +82,8 @@ public class BndAuthentication extends DefaultURLConnectionHandler {
 			return;
 
 		if (!(connection instanceof HttpsURLConnection))
-			logger.debug("bnd authentication should only be used with https: {}", connection.getURL());
+			logger.debug("bnd authentication should only be used with https: {}",
+				SecretRedactor.redactUrl(connection.getURL()));
 
 		init();
 		// Build up Authorization header

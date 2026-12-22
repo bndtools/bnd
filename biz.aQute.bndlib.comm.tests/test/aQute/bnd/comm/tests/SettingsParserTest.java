@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.File;
 import java.net.Proxy.Type;
 import java.net.URL;
+import java.util.Formatter;
 import java.util.List;
 import java.util.Locale;
 
@@ -26,6 +27,22 @@ import aQute.bnd.service.url.URLConnectionHandler;
 import aQute.lib.io.IO;
 
 public class SettingsParserTest {
+
+	@Test
+	public void inlineCredentialsAreHiddenInSettingsReports() throws Exception {
+		try (Processor processor = new Processor(); HttpClient client = new HttpClient();
+			Formatter formatter = new Formatter()) {
+			processor.setProperty("-connection-settings",
+				"server;id=example.org;username=user;password=example-secret");
+			ConnectionSettings settings = new ConnectionSettings(processor, client);
+			settings.readSettings();
+			settings.report(formatter);
+			assertThat(settings.getServerDTOs()).singleElement().satisfies(server ->
+				assertThat(server.password).isEqualTo("example-secret"));
+			assertThat(formatter.toString()).contains("<set-but-hidden>").doesNotContain("example-secret");
+			assertThat(settings.getParsedFiles().toString()).doesNotContain("example-secret");
+		}
+	}
 
 	@Test
 	public void testMavenEncryptedPassword() throws Exception {

@@ -29,6 +29,22 @@ public class CommandTest {
 	}
 
 	@Test
+	public void secretArgumentsAreNotRendered() {
+		Command command = new Command();
+		command.add("jarsigner", "-storepass");
+		command.addSecret("example-secret");
+		assertThat(command.getArguments()).containsExactly("jarsigner", "-storepass", "example-secret");
+		assertThat(command.toString()).isEqualTo("jarsigner -storepass <set-but-hidden>");
+		assertThat(command.redact("error with example-secret")).isEqualTo("error with <set-but-hidden>");
+		command.addSecret("example");
+		assertThat(command.redact("error with example-secret")).isEqualTo("error with <set-but-hidden>");
+		command.addSecret("hidden");
+		assertThat(command.redact("example-secret")).isEqualTo("<set-but-hidden>");
+		command.full("another example-secret");
+		assertThat(command.toString()).isEqualTo("another example-secret");
+	}
+
+	@Test
 	public void testWindowsQuoting() throws Exception {
 		assertThat(Command.needsWindowsQuoting("a\\\"b")).isTrue();
 		assertThat(Command.windowsQuote("a\\\"b")).isEqualTo("\"a\\\\\\\"b\"");
