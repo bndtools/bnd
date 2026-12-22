@@ -1,6 +1,8 @@
 package aQute.bnd.lsp.services;
 
 import java.io.File;
+import java.net.MalformedURLException;
+import java.net.URL;
 
 import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.HoverParams;
@@ -18,6 +20,7 @@ import aQute.bnd.lsp.models.BndToken;
 import aQute.bnd.lsp.models.BndTokenType;
 import aQute.bnd.osgi.Constants;
 import aQute.bnd.osgi.Processor;
+import aQute.bnd.osgi.SecretRedactor;
 import aQute.bnd.properties.BadLocationException;
 import aQute.lib.io.IO;
 
@@ -75,6 +78,9 @@ public class BndHoverProvider {
 			.isBlank()) {
 			return null;
 		}
+		if (SecretRedactor.isSensitiveExpression(entry.getValue())) {
+			return "**Included files:**\n\n" + SecretRedactor.HIDDEN;
+		}
 		String value = workspaceManager.expandMacro(entry.getValue(), file);
 		if (value == null) {
 			value = entry.getValue();
@@ -105,11 +111,16 @@ public class BndHoverProvider {
 						.toUri())
 					.append(")\n");
 			} else if (path.matches("(?i)(https?|file):.*")) {
-				md.append("- [`")
-					.append(path)
-					.append("`](")
-					.append(path.replace(" ", "%20"))
-					.append(")\n");
+				try {
+					String safePath = SecretRedactor.redactUrl(new URL(path));
+					if (safePath.equals(path)) {
+						md.append("- [`").append(path).append("`](").append(path.replace(" ", "%20")).append(")\n");
+					} else {
+						md.append("- `").append(safePath).append("`\n");
+					}
+				} catch (MalformedURLException e) {
+					md.append("- `").append(SecretRedactor.HIDDEN).append("` (invalid URL)\n");
+				}
 			} else {
 				md.append("- `")
 					.append(included.getPath())
@@ -223,7 +234,8 @@ public class BndHoverProvider {
 		File targetFile = BndWorkspaceManager.getFileFromUri(model.getUri());
 
 		String expression = "${" + macro.getName() + (macro.getArgs() != null ? ";" + macro.getArgs() : "") + "}";
-		String evaluated = workspaceManager.expandMacro(expression, targetFile);
+		String evaluated = SecretRedactor.isSensitiveExpression(expression) ? SecretRedactor.HIDDEN
+			: workspaceManager.expandMacro(expression, targetFile);
 
 		if (evaluated != null && !evaluated.equals(expression)) {
 			md.append("**Live Evaluation:**\n```\n")
