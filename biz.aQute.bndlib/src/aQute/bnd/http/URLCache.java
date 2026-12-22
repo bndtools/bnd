@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import aQute.bnd.exceptions.Exceptions;
+import aQute.bnd.osgi.SecretRedactor;
 import aQute.lib.io.IO;
 import aQute.lib.json.JSONCodec;
 import aQute.libg.cryptography.SHA1;
@@ -68,7 +69,7 @@ public class URLCache {
 
 		@Override
 		public void close() throws IOException {
-			logger.debug("Unlocking url cache {}", url);
+			logger.debug("Unlocking url cache {}", SecretRedactor.redactUri(url));
 			lock.unlock();
 		}
 
@@ -131,7 +132,7 @@ public class URLCache {
 		@Override
 		public String toString() {
 			return "Info [file=" + file + ", etag=" + dto.etag + ", modified=" + Instant.ofEpochMilli(dto.modified)
-				+ ", url=" + url + ", lock=" + lock + ", notFound=" + dto.notFound + "]";
+				+ ", url=" + SecretRedactor.redactUri(url) + ", lock=" + lock + ", notFound=" + dto.notFound + "]";
 		}
 
 	}
@@ -171,7 +172,7 @@ public class URLCache {
 
 		// FIXME: 5 minutes is a bit excessive, no?
 		if (!info.lock.tryLock(5, TimeUnit.MINUTES)) {
-			logger.debug("Could not lock URL cache for {} - {}", uri, info);
+			logger.debug("Could not lock URL cache for {} - {}", SecretRedactor.redactUri(uri), info);
 		}
 
 		return info;
