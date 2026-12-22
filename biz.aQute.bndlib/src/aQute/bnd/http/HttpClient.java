@@ -51,6 +51,7 @@ import aQute.bnd.connection.settings.ConnectionSettings;
 import aQute.bnd.exceptions.Exceptions;
 import aQute.bnd.http.URLCache.Info;
 import aQute.bnd.osgi.Processor;
+import aQute.bnd.osgi.SecretRedactor;
 import aQute.bnd.service.Registry;
 import aQute.bnd.service.progress.ProgressPlugin;
 import aQute.bnd.service.progress.ProgressPlugin.Task;
@@ -155,14 +156,12 @@ public class HttpClient implements Closeable, URLConnector {
 			.timeout(Math.max((retries < 1) ? FINAL_TIMEOUT : INITIAL_TIMEOUT, request.timeout * 10L))
 			.recoverWith(failed -> {
 				Throwable failure = failed.getFailure();
-				Throwable logFailure = null;
 				if (failure instanceof TimeoutException) {
 					Thread requestThread = connection.requestThread();
 					if (requestThread != null) {
 						failure.setStackTrace(requestThread.getStackTrace());
 					}
 					connection.cancel();
-					logFailure = failure;
 				}
 				if (retries < 1) {
 					if (failure instanceof RetryException retry) {
@@ -178,12 +177,8 @@ public class HttpClient implements Closeable, URLConnector {
 					}
 					return null; // no recovery
 				}
-				String message = failure.getMessage();
-				if (message == null) {
-					message = failure.toString();
-				}
-				logger.info("Retrying failed connection. url={}, message={}, delay={}, retries={}", request.url,
-					message, delay, retries, logFailure);
+				logger.info("Retrying failed connection. url={}, failure={}, delay={}, retries={}",
+					SecretRedactor.redactUrl(request.url), failure.getClass().getName(), delay, retries);
 				@SuppressWarnings("unchecked")
 				Promise<T> delayed = (Promise<T>) failed.delay(delay);
 				// double delay for next retry; 10 minutes max delay
@@ -238,11 +233,11 @@ public class HttpClient implements Closeable, URLConnector {
 		Collection<? extends URLConnectionHandler> urlConnectionHandlers = getURLConnectionHandlers();
 		for (URLConnectionHandler urlh : urlConnectionHandlers) {
 			if (urlh.matches(url)) {
-				logger.debug("Decorate {} with handler {}", url, urlh);
+				logger.debug("Decorate {} with handler {}", SecretRedactor.redactUrl(url), urlh.getClass().getName());
 				return urlh;
 			}
 		}
-		logger.debug("No match for {}, handlers {}", url, urlConnectionHandlers);
+		logger.debug("No handler matched {}", SecretRedactor.redactUrl(url));
 		return null;
 	}
 
@@ -250,7 +245,7 @@ public class HttpClient implements Closeable, URLConnector {
 		if (connectionHandlers.isEmpty() && registry != null) {
 			List<URLConnectionHandler> connectionHandlers = registry.getPlugins(URLConnectionHandler.class);
 			this.connectionHandlers.addAll(connectionHandlers);
-			logger.debug("URL Connection handlers {}", connectionHandlers);
+			logger.debug("Loaded {} URL connection handlers", connectionHandlers.size());
 		}
 		return connectionHandlers;
 	}
@@ -259,7 +254,7 @@ public class HttpClient implements Closeable, URLConnector {
 		if (proxyHandlers.isEmpty() && registry != null) {
 			List<ProxyHandler> proxyHandlers = registry.getPlugins(ProxyHandler.class);
 			this.proxyHandlers.addAll(proxyHandlers);
-			logger.debug("Proxy handlers {}", proxyHandlers);
+			logger.debug("Loaded {} proxy handlers", proxyHandlers.size());
 		}
 		return proxyHandlers;
 	}
@@ -413,7 +408,7 @@ public class HttpClient implements Closeable, URLConnector {
 
 		@Override
 		public String toString() {
-			return "HttpClient," + request.url;
+			return "HttpClient," + SecretRedactor.redactUrl(request.url);
 		}
 
 		Thread requestThread() {
@@ -453,7 +448,7 @@ public class HttpClient implements Closeable, URLConnector {
 		private TaggedData doCached0() throws Exception {
 			final URL url = request.url;
 			final URI uri = url.toURI();
-			logger.debug("cached {}", url);
+			logger.debug("cached {}", SecretRedactor.redactUrl(url));
 
 			try (Info info = cache().get(request.useCacheFile, uri)) {
 				//
@@ -585,7 +580,7 @@ public class HttpClient implements Closeable, URLConnector {
 			try {
 				semaphore.acquire();
 				TaggedData tag = connectWithProxy(proxy, () -> doConnect(request.upload, request.download, con, hcon));
-				logger.debug("result {}", tag);
+				logger.debug("result {} {}", tag.getResponseCode(), tag.getState());
 				return connected = tag;
 			} finally {
 				semaphore.release();
@@ -615,7 +610,7 @@ public class HttpClient implements Closeable, URLConnector {
 				task.worked(1);
 				doOutput(put, con);
 			} else {
-				logger.debug("{} {}", request.verb, hcon == null ? request.url : hcon);
+				logger.debug("{} {}", request.verb, SecretRedactor.redactUrl(request.url));
 			}
 
 			if (request.timeout > 0) {
@@ -636,7 +631,7 @@ public class HttpClient implements Closeable, URLConnector {
 					} catch (FileNotFoundException e) {
 						URI uri = con.getURL()
 							.toURI();
-						task.done("File not found " + uri, e);
+						task.done("File not found " + SecretRedactor.redactUrl(con.getURL()), null);
 						return new TaggedData(uri, HTTP_NOT_FOUND, request.useCacheFile);
 					}
 				}
@@ -659,7 +654,7 @@ public class HttpClient implements Closeable, URLConnector {
 						String location = hcon.getHeaderField("Location");
 						request.url = new URL(request.url, location);
 						requestThread().setName(toString());
-						task.done("Redirected " + code + " " + location, null);
+						task.done("Redirected " + code + " " + SecretRedactor.redactUrl(request.url), null);
 						return connect();
 					}
 				}
@@ -674,8 +669,7 @@ public class HttpClient implements Closeable, URLConnector {
 				}
 
 				if ((code / 100) != 2) {
-					String message = "Finished " + code + " " + con.getURL()
-						.toURI();
+					String message = "Finished " + code + " " + SecretRedactor.redactUrl(con.getURL());
 					task.done(message, null);
 					TaggedData tag = new TaggedData(con, null, request.useCacheFile);
 					if ((code / 100) == 5) {
@@ -690,7 +684,8 @@ public class HttpClient implements Closeable, URLConnector {
 
 				InputStream xin = con.getInputStream();
 				InputStream in = handleContentEncoding(xin, hcon);
-				in = createProgressWrappedStream(in, con.toString(), con.getContentLength(), task, request.timeout);
+				in = createProgressWrappedStream(in, SecretRedactor.redactUrl(con.getURL()), con.getContentLength(), task,
+					request.timeout);
 				return new TaggedData(con, in, request.useCacheFile);
 			} catch (javax.net.ssl.SSLHandshakeException e) {
 				task.done(Exceptions.causes(e), null);
@@ -732,7 +727,7 @@ public class HttpClient implements Closeable, URLConnector {
 		private void setHeaders(Map<String, String> headers, URLConnection con) {
 			MapStream<String, String> stream = MapStream.ofNullable(headers);
 			if (logger.isDebugEnabled()) {
-				stream = stream.peek((k, v) -> logger.debug("set header {}={}", k, v));
+				stream = stream.peek((k, v) -> logger.debug("set header {}={}", k, SecretRedactor.redactHeader(k, v)));
 			}
 			stream.forEachOrdered(con::setRequestProperty);
 		}
@@ -744,7 +739,7 @@ public class HttpClient implements Closeable, URLConnector {
 					// don't override headers which are already set
 					// e.g. via -plugin aQute.bnd.url.ConnectionSettings
 					if (existing == null) {
-						logger.debug("set header {}={}", k, v);
+						logger.debug("set header {}={}", k, SecretRedactor.redactHeader(k, v));
 						con.setRequestProperty(k, v);
 					}
 				});
@@ -783,19 +778,19 @@ public class HttpClient implements Closeable, URLConnector {
 			con.setDoOutput(true);
 			try (OutputStream out = con.getOutputStream()) {
 				if (put instanceof InputStream in) {
-					logger.debug("out {} input stream {}", request.verb, request.url);
+					logger.debug("out {} input stream {}", request.verb, SecretRedactor.redactUrl(request.url));
 					IO.copy(in, out);
 				} else if (put instanceof String o) {
-					logger.debug("out {} string {}", request.verb, request.url);
+					logger.debug("out {} string {}", request.verb, SecretRedactor.redactUrl(request.url));
 					IO.store(o, out);
 				} else if (put instanceof byte[] data) {
-					logger.debug("out {} byte[] {}", request.verb, request.url);
+					logger.debug("out {} byte[] {}", request.verb, SecretRedactor.redactUrl(request.url));
 					IO.copy(data, out);
 				} else if (put instanceof File file) {
-					logger.debug("out {} file {} {}", request.verb, put, request.url);
+					logger.debug("out {} file {} {}", request.verb, put, SecretRedactor.redactUrl(request.url));
 					IO.copy(file, out);
 				} else {
-					logger.debug("out {} JSON {} {}", request.verb, put, request.url);
+					logger.debug("out {} JSON {}", request.verb, SecretRedactor.redactUrl(request.url));
 					codec.enc()
 						.to(out)
 						.put(put)
@@ -825,7 +820,8 @@ public class HttpClient implements Closeable, URLConnector {
 		}
 
 		private ProgressPlugin.Task getTask() {
-			final String name = (request.upload == null ? "Download " : "Upload ") + request.url;
+			final String name = (request.upload == null ? "Download " : "Upload ")
+				+ SecretRedactor.redactUrl(request.url);
 			final int size = 100;
 			final ProgressPlugin.Task task;
 			final List<ProgressPlugin> progressPlugins = registry != null ? registry.getPlugins(ProgressPlugin.class)

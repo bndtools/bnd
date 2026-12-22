@@ -11,6 +11,7 @@ import aQute.bnd.build.Workspace;
 import aQute.bnd.http.HttpClient;
 import aQute.bnd.http.URLCache;
 import aQute.bnd.osgi.Processor;
+import aQute.bnd.osgi.SecretRedactor;
 import aQute.bnd.service.url.TaggedData;
 import aQute.bnd.service.url.URLConnectionHandler;
 import aQute.lib.getopt.Arguments;
@@ -63,11 +64,11 @@ public class CommunicationCommands extends Processor {
 			while (!arguments.isEmpty()) {
 
 				URI uri = new URI(arguments.remove(0));
-				f.format("URI %s%n", uri);
+				f.format("URI %s%n", SecretRedactor.redactUrl(uri.toURL()));
 
 				URLConnectionHandler handler = httpClient.findMatchingHandler(uri.toURL());
 				if (handler != null) {
-					f.format("Handled by %s%n", handler);
+					f.format("Handled by %s%n", handler.getClass().getName());
 				}
 
 				f.format("Cache file %s%n", httpClient.getCacheFileFor(uri));
