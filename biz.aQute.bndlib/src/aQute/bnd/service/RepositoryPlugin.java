@@ -247,7 +247,9 @@ public interface RepositoryPlugin extends Tagged {
 	 * {@code null} so that other repositories get a chance to expand it. Once a
 	 * repository claims a type it is responsible for resolving the identity,
 	 * validating attributes such as platform filters, and recursively expanding
-	 * nested typed resources.
+	 * nested typed resources. Members must be looked up with the phase of the
+	 * container, see {@link Container#getPhase()}, so that only the
+	 * repositories of that phase are used.
 	 *
 	 * @param container the typed resource container to expand
 	 * @param visited cycle-detection guard keyed by {@code bsn:version}; pass it

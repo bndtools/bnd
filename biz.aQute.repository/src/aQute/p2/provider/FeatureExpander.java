@@ -85,7 +85,7 @@ public class FeatureExpander {
 			boolean optional = Namespace.RESOLUTION_OPTIONAL.equals(requirement.getDirectives()
 				.get(Namespace.REQUIREMENT_RESOLUTION_DIRECTIVE));
 
-			Container member = getFeatureMember(project, key, id, version, include, optional);
+			Container member = getFeatureMember(container, key, id, version, include, optional);
 			if (member == null)
 				continue;
 
@@ -121,18 +121,20 @@ public class FeatureExpander {
 	 * @return the member container, an error container, or null when an
 	 *         optional member is not available
 	 */
-	private static Container getFeatureMember(Project project, String featureKey, String id, String version,
+	private static Container getFeatureMember(Container feature, String featureKey, String id, String version,
 		boolean include, boolean optional) throws Exception {
+		Project project = feature.getProject();
+		String phase = feature.getPhase();
 		Map<String, String> attrs = include
 			? Collections.singletonMap(IdentityNamespace.CAPABILITY_TYPE_ATTRIBUTE, Feature.TYPE)
 			: null;
 
 		Container member = null;
 		if (version != null && Verifier.isVersion(version)) {
-			member = project.getBundle(id, version, Strategy.EXACT, attrs);
+			member = project.getBundle(id, version, Strategy.EXACT, attrs, phase);
 		}
 		if (member == null || member.getError() != null) {
-			Container highest = project.getBundle(id, null, Strategy.HIGHEST, attrs);
+			Container highest = project.getBundle(id, null, Strategy.HIGHEST, attrs, phase);
 			if (highest.getError() == null) {
 				if (member != null) {
 					project.warning(
