@@ -34,6 +34,8 @@ For example:
 		com.foo.bar;version=1, \
 		file.jar; version=file
 
+By default an entry can come from any repository. The `runtime` phase of the [-phases](phases.html) instruction restricts the repositories by their tags.
+
 An entry can also reference an Eclipse feature, which expands to the bundles of the feature for the target platform, see [-buildpath](buildpath.html#eclipse-features).
 
 

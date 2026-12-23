@@ -59,6 +59,7 @@ public class Container {
 	private long							manifestTime;
 	private Manifest						manifest;
 	private volatile File[]					bundleClasspathExpansion;
+	private volatile String					phase;
 	public String							warning	= "";
 
 	Container(Project project, String bsn, String version, TYPE type, File source, String error,
@@ -246,6 +247,22 @@ public class Container {
 	}
 
 	/**
+	 * The phase that selects the repositories for the members of this
+	 * container, see {@link RepositoryPhases}. A repository that expands a
+	 * typed resource must pass it to
+	 * {@link Project#getBundle(String, String, Strategy, Map, String)}.
+	 *
+	 * @return the phase or <code>null</code> if all repositories can be used
+	 */
+	public String getPhase() {
+		return phase;
+	}
+
+	void setPhase(String phase) {
+		this.phase = phase;
+	}
+
+	/**
 	 * Return this if this is anything else but a library or a typed resource.
 	 * If it is a library, return the members. This could work recursively,
 	 * e.g., libraries can point to libraries. If it is a typed resource
@@ -283,7 +300,7 @@ public class Container {
 				while ((line = rd.readLine()) != null) {
 					line = line.trim();
 					if (!line.startsWith("#") && line.length() > 0) {
-						List<Container> list = project.getBundles(Strategy.HIGHEST, line, null);
+						List<Container> list = project.getBundles(Strategy.HIGHEST, line, null, phase);
 						result.addAll(list);
 					}
 				}

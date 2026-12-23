@@ -40,6 +40,12 @@ Like the Eclipse Console view, the Repositories view can be opened several times
 * An unpinned view only follows editors of standalone `.bndrun` files. Other editors are ignored.
 * Each view keeps its `.bndrun` and pin state when Eclipse restarts.
 
+## Phases
+
+The **Show Repository Phases** button in the toolbar replaces the tree with a table. It shows the tags of each repository and which [phases](/instructions/phases.html) use it: `build`, `test`, `resolve`, `runtime`, `sources` and any other phase in the `-phases` instruction. A phase that the instruction does not define is shown in parentheses, the table then shows the default.
+
+The table is read-only. It shows the phases of the workspace, or of the `.bndrun` file in a standalone view. A project or a `.bndrun` file in the workspace can have its own `-phases` instruction.
+
 ## Limitations
 
 * Standalone views are not notified when a repository changes elsewhere. Use **Refresh** to reload them.

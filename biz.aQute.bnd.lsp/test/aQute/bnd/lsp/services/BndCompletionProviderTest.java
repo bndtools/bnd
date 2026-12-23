@@ -100,6 +100,18 @@ public class BndCompletionProviderTest {
 	}
 
 	@Test
+	public void phasesCompletionOffersPhasesAndTags() {
+		assertThat(complete("-pha")).extracting(CompletionItem::getLabel)
+			.contains("-phases");
+		for (String key : List.of("-phases", "-phases.extra")) {
+			assertThat(complete(key + ": ")).extracting(CompletionItem::getLabel)
+				.containsExactly("build", "test", "resolve", "runtime", "sources");
+			assertThat(complete(key + ": build;tags=foo, resolve;")).extracting(CompletionItem::getLabel)
+				.containsExactly("tags=");
+		}
+	}
+
+	@Test
 	public void clauseCompletionOffersAttributesDirectivesAndValues() {
 		assertThat(complete("Import-Package: org.foo;")).extracting(CompletionItem::getLabel)
 			.contains("version=", "resolution:=");

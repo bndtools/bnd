@@ -11,4 +11,6 @@ For example:
 
 	-runfw: org.eclipse.osgi; version=3.10
 
+By default the framework can come from any repository. The `runtime` phase of the [-phases](phases.html) instruction restricts the repositories by their tags. The resolver uses the `resolve` phase to find the capabilities of the framework.
+
 **Note** – Do not use `runframework`, this instruction is deprecated and had very different intent and syntax.

@@ -314,6 +314,56 @@ public class P2PlatformFilterTest {
 	}
 
 	/**
+	 * The feature is in a p2 repository without tags, its member is in two other
+	 * repositories with different tags. The member must come from the repository
+	 * in the phase.
+	 */
+	@Test
+	public void testFeatureMembersStayInThePhase() throws Exception {
+		File repository = new File(tmp, "p2");
+		createRepository(repository);
+		IO.delete(new File(repository, "plugins"));
+		IO.mkdirs(new File(repository, "plugins"));
+		String artifacts = IO.collect(new File(repository, "artifacts.xml"));
+		store(artifacts.replaceAll("<artifact classifier='osgi.bundle'.*/>", ""), new File(repository, "artifacts.xml"));
+
+		File ws = new File(tmp, "ws");
+		for (String repo : List.of("one", "two")) {
+			File bundles = new File(tmp, repo);
+			IO.mkdirs(new File(bundles, "plugins"));
+			bundle(bundles, "test.host", null, null);
+			File target = new File(ws, "cnf/" + repo + "/test.host/test.host-1.0.0.jar");
+			IO.mkdirs(target.getParentFile());
+			IO.copy(new File(bundles, "plugins/test.host_1.0.0.jar"), target);
+		}
+		store("""
+			-connection-settings: false
+			-plugin.p2: \\
+			  aQute.bnd.repository.p2.provider.P2Repository; name=fixture; url="%s",\\
+			  aQute.lib.deployer.FileRepo; name=one; location=${workspace}/cnf/one; readonly=true; tags=one,\\
+			  aQute.lib.deployer.FileRepo; name=two; location=${workspace}/cnf/two; readonly=true; tags=two
+			-phases: build;tags=two, runtime;tags=one, test;tags=''
+			-runproperties: osgi.os=none, osgi.ws=none, osgi.arch=none
+			""".formatted(repository.toURI()), new File(ws, "cnf/build.bnd"));
+		project(ws, "p", "-runbundles: " + FEATURE_CLAUSE + "\n-testpath: " + FEATURE_CLAUSE);
+
+		try (Workspace workspace = Workspace.getWorkspace(ws); Project p = workspace.getProject("p")) {
+			softly.assertThat(p.getBuildpath())
+				.singleElement()
+				.extracting(Container::getFile)
+				.isEqualTo(new File(ws, "cnf/two/test.host/test.host-1.0.0.jar"));
+			softly.assertThat(p.getRunbundles())
+				.singleElement()
+				.extracting(Container::getFile)
+				.isEqualTo(new File(ws, "cnf/one/test.host/test.host-1.0.0.jar"));
+			softly.assertThat(p.getTestpath())
+				.isEmpty();
+			softly.assertThat(p.check("test.host;version=1.0.0 Not found in"))
+				.isTrue();
+		}
+	}
+
+	/**
 	 * A p2 repository with a bundle and a feature of the same identity. The
 	 * feature comes last, so it hides the bundle in the lookup by bsn and
 	 * version of the index, which keeps one resource per identity. Returns the

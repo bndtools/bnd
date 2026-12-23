@@ -637,9 +637,21 @@ public class Project extends Processor {
 	 *
 	 * @param strategyx STRATEGY_LOWEST or STRATEGY_HIGHEST
 	 * @param spec The header
+	 * @param source The name of the header, or <code>null</code>. The name
+	 *            determines the phase, see {@link RepositoryPhases}, and so the
+	 *            repositories that are used. When it is <code>null</code> all
+	 *            repositories are used.
 	 */
 
 	public List<Container> getBundles(Strategy strategyx, String spec, String source) throws Exception {
+		return getBundles(strategyx, spec, source, getPhase(source));
+	}
+
+	/**
+	 * @param phase The phase that selects the repositories, or
+	 *            <code>null</code> to use all repositories
+	 */
+	List<Container> getBundles(Strategy strategyx, String spec, String source, String phase) throws Exception {
 		Parameters bundles = parseHeader(spec);
 		if (source != null) {
 			Instructions decorator = new Instructions(mergeProperties(source + "+"));
@@ -660,12 +672,12 @@ public class Project extends Processor {
 				boolean triedGetBundle = false;
 
 				if (bsn.indexOf('*') >= 0) {
-					return getBundlesWildcard(bsn, versionRange, strategyx, attrs);
+					return getBundlesWildcard(bsn, versionRange, strategyx, attrs, phase);
 				}
 
 				if (versionRange != null) {
 					if (versionRange.equals(VERSION_ATTR_LATEST) || versionRange.equals(VERSION_ATTR_SNAPSHOT)) {
-						found = getBundle(bsn, versionRange, strategyx, attrs);
+						found = getBundle(bsn, versionRange, strategyx, attrs, phase);
 						triedGetBundle = true;
 					}
 				}
@@ -700,11 +712,12 @@ public class Project extends Processor {
 						if (f.getName()
 							.endsWith(".lib")) {
 							found = new Container(this, bsn, "file", Container.TYPE.LIBRARY, f, error, attrs, null);
+							found.setPhase(phase);
 						} else {
 							found = new Container(this, bsn, "file", Container.TYPE.EXTERNAL, f, error, attrs, null);
 						}
 					} else if (!triedGetBundle) {
-						found = getBundle(bsn, versionRange, strategyx, attrs);
+						found = getBundle(bsn, versionRange, strategyx, attrs, phase);
 					}
 				}
 
@@ -739,6 +752,49 @@ public class Project extends Processor {
 	}
 
 	/**
+	 * @param source the name of a header with bundle specifications, can be
+	 *            <code>null</code>
+	 * @return the phase that selects the repositories for the header or
+	 *         <code>null</code> if the header can use all repositories
+	 */
+	private String getPhase(String source) {
+		if (source == null)
+			return null;
+
+		String phase = switch (source) {
+			case Constants.BUILDPATH -> Constants.PHASE_BUILD;
+			case Constants.TESTPATH -> Constants.PHASE_TEST;
+			case Constants.RUNBUNDLES, Constants.RUNPATH, Constants.RUNFW -> Constants.PHASE_RUNTIME;
+			case Constants.DISTRO -> Constants.PHASE_RESOLVE;
+			default -> null;
+		};
+		if (phase == null)
+			return null;
+
+		Set<String> defined = RepositoryPhases.of(this)
+			.getDefined();
+		if (defined.isEmpty())
+			return null;
+
+		// Without a resolve phase the resolver is restricted by the implicit
+		// resolve tag, but -distro never was.
+		if (Constants.DISTRO.equals(source) && !defined.contains(phase))
+			return null;
+
+		return phase;
+	}
+
+	/**
+	 * @param phase the phase or <code>null</code> for all repositories
+	 */
+	private List<RepositoryPlugin> getRepositories(String phase) {
+		List<RepositoryPlugin> repositories = getRepositories();
+		return phase == null ? repositories
+			: RepositoryPhases.of(this)
+				.filter(phase, repositories);
+	}
+
+	/**
 	 * Just calls a new method with a default parm.
 	 *
 	 * @throws Exception
@@ -760,6 +816,11 @@ public class Project extends Processor {
 	 */
 	public List<Container> getBundlesWildcard(String bsnPattern, String range, Strategy strategyx,
 		Map<String, String> attrs) throws Exception {
+		return getBundlesWildcard(bsnPattern, range, strategyx, attrs, null);
+	}
+
+	private List<Container> getBundlesWildcard(String bsnPattern, String range, Strategy strategyx,
+		Map<String, String> attrs, String phase) throws Exception {
 
 		if (VERSION_ATTR_SNAPSHOT.equals(range) || VERSION_ATTR_PROJECT.equals(range))
 			return Collections.singletonList(new Container(this, bsnPattern, range, TYPE.ERROR, null,
@@ -789,7 +850,7 @@ public class Project extends Processor {
 		return workspace.readLocked(() -> {
 			SortedMap<String, Pair<Version, RepositoryPlugin>> providerMap = new TreeMap<>();
 
-			List<RepositoryPlugin> plugins = getRepositories();
+			List<RepositoryPlugin> plugins = getRepositories(phase);
 			for (RepositoryPlugin plugin : plugins) {
 
 				if (repoFilter != null && !repoFilter.match(plugin))
@@ -1306,6 +1367,21 @@ public class Project extends Processor {
 
 	public Container getBundle(String bsn, String _range, Strategy strategy, Map<String, String> _attrs)
 		throws Exception {
+		return getBundle(bsn, _range, strategy, _attrs, null);
+	}
+
+	/**
+	 * Like {@link #getBundle(String, String, Strategy, Map)} but only uses the
+	 * repositories of a phase. A repository that expands a typed resource must
+	 * pass the phase of the container it expands, see
+	 * {@link Container#getPhase()}.
+	 *
+	 * @param phase The phase that selects the repositories, see
+	 *            {@link RepositoryPhases}, or <code>null</code> to use all
+	 *            repositories
+	 */
+	public Container getBundle(String bsn, String _range, Strategy strategy, Map<String, String> _attrs, String phase)
+		throws Exception {
 
 		if (_range == null)
 			_range = "0";
@@ -1324,7 +1400,7 @@ public class Project extends Processor {
 				// Hold the workspace read lock when calling getBundleByHash(). This prevents
 				// a concurrent workspace refresh (write lock) from closing repository
 				// instances between discovery (getRepositories()) and use.
-				return getBundleByHash(bsn, attrs);
+				return getBundleByHash(bsn, attrs, phase);
 			});
 		}
 
@@ -1345,7 +1421,7 @@ public class Project extends Processor {
 		// a concurrent workspace refresh (write lock) from closing repository
 		// instances between discovery (getRepositories()) and use.
 		return workspace.readLocked(() -> {
-			List<RepositoryPlugin> plugins = getRepositories();
+			List<RepositoryPlugin> plugins = getRepositories(phase);
 
 			if (useStrategy == Strategy.EXACT) {
 				if (!Verifier.isVersion(range))
@@ -1359,7 +1435,7 @@ public class Project extends Processor {
 					DownloadBlocker blocker = new DownloadBlocker(this);
 					File result = plugin.get(bsn, version, attrs, blocker);
 					if (result != null)
-						return toContainer(bsn, range, attrs, result, blocker);
+						return toContainer(bsn, range, attrs, result, blocker, phase);
 				}
 			} else {
 				VersionRange versionRange = VERSION_ATTR_LATEST.equals(range) ? new VersionRange("0")
@@ -1397,7 +1473,7 @@ public class Project extends Processor {
 							// and the entry must exist
 							// if it does, return this as a result
 							if (file != null)
-								return toContainer(bsn, range, attrs, file, blocker);
+								return toContainer(bsn, range, attrs, file, blocker, phase);
 						}
 					}
 				}
@@ -1441,7 +1517,7 @@ public class Project extends Processor {
 						DownloadBlocker blocker = new DownloadBlocker(this);
 						File result = repo.get(bsn, provider, attrs, blocker);
 						if (result != null)
-							return toContainer(bsn, version, attrs, result, blocker);
+							return toContainer(bsn, version, attrs, result, blocker, phase);
 					} else {
 						msgs.FoundVersions_ForStrategy_ButNoProvider(versions, useStrategy);
 					}
@@ -1554,6 +1630,13 @@ public class Project extends Processor {
 		return container;
 	}
 
+	private Container toContainer(String bsn, String range, Map<String, String> attrs, File result,
+		DownloadBlocker db, String phase) {
+		Container container = toContainer(bsn, range, attrs, result, db);
+		container.setPhase(phase);
+		return container;
+	}
+
 	/**
 	 * List the available versions of a bsn in a repository. When a type is
 	 * requested (e.g. {@code org.eclipse.update.feature}), the normal
@@ -1608,7 +1691,7 @@ public class Project extends Processor {
 			return newList();
 		}
 
-		for (RepositoryPlugin plugin : getRepositories()) {
+		for (RepositoryPlugin plugin : getRepositories(container.getPhase())) {
 			List<Container> members = plugin.getTypedResourceMembers(container, visited);
 			if (members != null)
 				return members;
@@ -1655,7 +1738,7 @@ public class Project extends Processor {
 	 * the read lock and change getBundle() to call this method outside the read
 	 * lock as was done before.
 	 */
-	private Container getBundleByHash(String bsn, Map<String, String> attrs) throws Exception {
+	private Container getBundleByHash(String bsn, Map<String, String> attrs, String phase) throws Exception {
 		String hashStr = attrs.get("hash");
 		String algo = SHA_256;
 
@@ -1667,7 +1750,7 @@ public class Project extends Processor {
 			hash = (colonIndex < hashStr.length()) ? hashStr.substring(afterColon) : "";
 		}
 
-		for (RepositoryPlugin plugin : getRepositories()) {
+		for (RepositoryPlugin plugin : getRepositories(phase)) {
 			// The plugin *may* understand version=hash directly
 			DownloadBlocker blocker = new DownloadBlocker(this);
 			File result = plugin.get(bsn, Version.LOWEST, Collections.unmodifiableMap(attrs), blocker);
@@ -1707,7 +1790,7 @@ public class Project extends Processor {
 			}
 
 			if (result != null)
-				return toContainer(bsn, "hash", attrs, result, blocker);
+				return toContainer(bsn, "hash", attrs, result, blocker, phase);
 		}
 
 		// If we reach this far, none of the repos found the resource.

@@ -97,7 +97,8 @@ public class BndEditModel {
 		Constants.RUNFRAMEWORK, Constants.RUNFW, Constants.RUNVM, Constants.RUNPROGRAMARGS, Constants.DISTRO,
 		// BndConstants.RUNVMARGS,
 		// BndConstants.TESTSUITES,
-		Constants.TESTCASES, Constants.PLUGIN, Constants.PLUGINPATH, Constants.RUNREPOS, Constants.RUNREQUIRES,
+		Constants.TESTCASES, Constants.PLUGIN, Constants.PLUGINPATH, Constants.PHASES, Constants.RUNREPOS,
+		Constants.RUNREQUIRES,
 		Constants.RUNEE, Constants.RUNBLACKLIST, Constants.BUNDLE_BLUEPRINT, Constants.INCLUDE_RESOURCE,
 		Constants.STANDALONE
 	};
