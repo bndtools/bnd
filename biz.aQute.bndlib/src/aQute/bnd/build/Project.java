@@ -47,6 +47,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.jar.Manifest;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -197,6 +198,12 @@ public class Project extends Processor {
 	public Map<String, Container>								unreferencedClasspathEntries	= new HashMap<>();
 	public ProjectInstructions									instructions					= getInstructions(
 		ProjectInstructions.class);
+	/**
+	 * Selects the repositories for the header that is currently expanded by
+	 * {@link #getBundles(Strategy, String, String)} on this thread. Not set
+	 * when all repositories can be used.
+	 */
+	private final ThreadLocal<UnaryOperator<List<RepositoryPlugin>>>	repositoryFilter	= new ThreadLocal<>();
 
 	public Project(Workspace workspace, File unused, File buildFile) {
 		super(workspace);
@@ -637,6 +644,10 @@ public class Project extends Processor {
 	 *
 	 * @param strategyx STRATEGY_LOWEST or STRATEGY_HIGHEST
 	 * @param spec The header
+	 * @param source The name of the header, or <code>null</code>. The name
+	 *            determines the phase, see {@link RepositoryPhases}, and so the
+	 *            repositories that are used. When it is <code>null</code> the
+	 *            phase of an enclosing call is used, if any.
 	 */
 
 	public List<Container> getBundles(Strategy strategyx, String spec, String source) throws Exception {
@@ -649,6 +660,9 @@ public class Project extends Processor {
 		}
 
 		List<Container> result = new ArrayList<>();
+		UnaryOperator<List<RepositoryPlugin>> enclosingFilter = repositoryFilter.get();
+		if (source != null)
+			setRepositoryFilter(phaseFilter(source));
 		try {
 			for (Entry<String, Attrs> entry : bundles.entrySet()) {
 				String bsn = removeDuplicateMarker(entry.getKey());
@@ -734,8 +748,54 @@ public class Project extends Processor {
 			msgs.CircularDependencyContext_Message_(getName(), message);
 		} catch (IOException e) {
 			exception(e, "Unexpected exception in get bundles", spec);
+		} finally {
+			setRepositoryFilter(enclosingFilter);
 		}
 		return result;
+	}
+
+	/**
+	 * @param source the name of a header with bundle specifications
+	 * @return a filter for the repositories in the phase of the header or
+	 *         <code>null</code> if the header can use all repositories
+	 */
+	private UnaryOperator<List<RepositoryPlugin>> phaseFilter(String source) {
+		String phase = switch (source) {
+			case Constants.BUILDPATH -> Constants.PHASE_BUILD;
+			case Constants.TESTPATH -> Constants.PHASE_TEST;
+			case Constants.RUNBUNDLES, Constants.RUNPATH, Constants.RUNFW -> Constants.PHASE_RUNTIME;
+			case Constants.DISTRO -> Constants.PHASE_RESOLVE;
+			default -> null;
+		};
+		if (phase == null)
+			return null;
+
+		RepositoryPhases phases = RepositoryPhases.of(this);
+
+		// Without a resolve phase the resolver is restricted by the implicit
+		// resolve tag, but -distro never was.
+		if (Constants.DISTRO.equals(source) && !phases.getDefined()
+			.contains(phase))
+			return null;
+
+		return repositories -> phases.filter(phase, repositories);
+	}
+
+	private void setRepositoryFilter(UnaryOperator<List<RepositoryPlugin>> filter) {
+		if (filter == null)
+			repositoryFilter.remove();
+		else
+			repositoryFilter.set(filter);
+	}
+
+	/**
+	 * The repositories to use for the header that is currently expanded on
+	 * this thread. All repositories if there is no such header.
+	 */
+	private List<RepositoryPlugin> getPhaseRepositories() {
+		List<RepositoryPlugin> repositories = getRepositories();
+		UnaryOperator<List<RepositoryPlugin>> filter = repositoryFilter.get();
+		return filter == null ? repositories : filter.apply(repositories);
 	}
 
 	/**
@@ -785,11 +845,11 @@ public class Project extends Processor {
 
 		// Hold the workspace read lock for the entire resolution. This prevents
 		// a concurrent workspace refresh (write lock) from closing repository
-		// instances between discovery (getRepositories()) and use.
+		// instances between discovery (getPhaseRepositories()) and use.
 		return workspace.readLocked(() -> {
 			SortedMap<String, Pair<Version, RepositoryPlugin>> providerMap = new TreeMap<>();
 
-			List<RepositoryPlugin> plugins = getRepositories();
+			List<RepositoryPlugin> plugins = getPhaseRepositories();
 			for (RepositoryPlugin plugin : plugins) {
 
 				if (repoFilter != null && !repoFilter.match(plugin))
@@ -1323,7 +1383,7 @@ public class Project extends Processor {
 			return workspace.readLocked(() -> {
 				// Hold the workspace read lock when calling getBundleByHash(). This prevents
 				// a concurrent workspace refresh (write lock) from closing repository
-				// instances between discovery (getRepositories()) and use.
+				// instances between discovery (getPhaseRepositories()) and use.
 				return getBundleByHash(bsn, attrs);
 			});
 		}
@@ -1343,9 +1403,9 @@ public class Project extends Processor {
 
 		// Hold the workspace read lock for the entire resolution. This prevents
 		// a concurrent workspace refresh (write lock) from closing repository
-		// instances between discovery (getRepositories()) and use.
+		// instances between discovery (getPhaseRepositories()) and use.
 		return workspace.readLocked(() -> {
-			List<RepositoryPlugin> plugins = getRepositories();
+			List<RepositoryPlugin> plugins = getPhaseRepositories();
 
 			if (useStrategy == Strategy.EXACT) {
 				if (!Verifier.isVersion(range))
@@ -1608,7 +1668,7 @@ public class Project extends Processor {
 			return newList();
 		}
 
-		for (RepositoryPlugin plugin : getRepositories()) {
+		for (RepositoryPlugin plugin : getPhaseRepositories()) {
 			List<Container> members = plugin.getTypedResourceMembers(container, visited);
 			if (members != null)
 				return members;
@@ -1667,7 +1727,7 @@ public class Project extends Processor {
 			hash = (colonIndex < hashStr.length()) ? hashStr.substring(afterColon) : "";
 		}
 
-		for (RepositoryPlugin plugin : getRepositories()) {
+		for (RepositoryPlugin plugin : getPhaseRepositories()) {
 			// The plugin *may* understand version=hash directly
 			DownloadBlocker blocker = new DownloadBlocker(this);
 			File result = plugin.get(bsn, Version.LOWEST, Collections.unmodifiableMap(attrs), blocker);

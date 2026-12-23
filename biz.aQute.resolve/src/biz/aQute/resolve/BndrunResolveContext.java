@@ -36,6 +36,7 @@ import org.slf4j.LoggerFactory;
 
 import aQute.bnd.build.Container;
 import aQute.bnd.build.Project;
+import aQute.bnd.build.RepositoryPhases;
 import aQute.bnd.build.model.EE;
 import aQute.bnd.header.Attrs;
 import aQute.bnd.header.OSGiHeader;
@@ -418,16 +419,21 @@ public class BndrunResolveContext extends AbstractResolveContext {
 		return repositoryAugments;
 	}
 
+	/**
+	 * The repositories of the resolve phase, see {@link RepositoryPhases}. The
+	 * projects of the workspace are always included.
+	 */
 	private List<Repository> getAllRepos() {
+		RepositoryPhases phases = RepositoryPhases.of(properties);
 		List<Repository> allRepos;
 		if (project != null && !project.isStandalone()) {
-			allRepos = project.getWorkspace()
-				.getPlugins(Repository.class, Constants.REPOTAGS_RESOLVE);
+			allRepos = phases.filter(Constants.PHASE_RESOLVE, project.getWorkspace()
+				.getPlugins(Repository.class));
 			allRepos.removeIf(WorkspaceRepositoryMarker.class::isInstance);
 			WorkspaceResourcesRepository wr = new WorkspaceResourcesRepository(project.getWorkspace());
 			allRepos.add(wr);
 		} else {
-			allRepos = registry.getPlugins(Repository.class, Constants.REPOTAGS_RESOLVE);
+			allRepos = phases.filter(Constants.PHASE_RESOLVE, registry.getPlugins(Repository.class));
 		}
 		return allRepos;
 	}

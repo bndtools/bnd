@@ -413,6 +413,50 @@ public class BndrunResolveContextTest {
 			.toURI(), findContentURI(resource));
 	}
 
+	/**
+	 * The gogo runtime is in the untagged repository 1 and in the tagged
+	 * repositories 2 (resolve), 3 (evaluation).
+	 */
+	private List<String> findInPhase(String phases, String... runRepos) throws Exception {
+		MockRegistry registry = new MockRegistry();
+		registry.addPlugin(createRepo(IO.getFile("testdata/repo1.index.xml"), "1", tmp, null));
+		registry.addPlugin(createRepo(IO.getFile("testdata/repo2.index.xml"), "2", tmp, "resolve"));
+		registry.addPlugin(createRepo(IO.getFile("testdata/repo3.index.xml"), "3", tmp, "evaluation,other"));
+
+		BndEditModel runModel = new BndEditModel();
+		if (runRepos.length > 0)
+			runModel.setRunRepos(Arrays.asList(runRepos));
+		Processor properties = runModel.getProperties();
+		if (phases != null)
+			properties.setProperty(Constants.PHASES, phases);
+
+		BndrunResolveContext context = new BndrunResolveContext(properties, runModel.getProject(), registry, log);
+		Requirement req = new CapReqBuilder("osgi.identity")
+			.addDirective("filter", "(osgi.identity=org.apache.felix.gogo.runtime)")
+			.buildSyntheticRequirement();
+		return context.findProviders(req)
+			.stream()
+			.map(c -> new File(findContentURI(c.getResource())).getParentFile()
+				.getName())
+			.toList();
+	}
+
+	@Test
+	public void testResolvePhase() throws Exception {
+		assertThat(findInPhase(null)).containsExactly("repo1", "repo2");
+		assertThat(findInPhase("build;tags=evaluation")).containsExactly("repo1", "repo2");
+		assertThat(findInPhase("resolve;tags=evaluation")).containsExactly("repo1", "repo3");
+		assertThat(findInPhase("resolve;tags='eval*,resolve'")).containsExactly("repo1", "repo2", "repo3");
+		assertThat(findInPhase("resolve;tags=''")).containsExactly("repo1");
+	}
+
+	@Test
+	public void testRunReposSelectsWithinResolvePhase() throws Exception {
+		assertThat(findInPhase(null, "3", "2", "1")).containsExactly("repo2", "repo1");
+		assertThat(findInPhase("resolve;tags=evaluation", "3", "2", "1")).containsExactly("repo3", "repo1");
+		assertThat(findInPhase("resolve;tags=evaluation", "2")).isEmpty();
+	}
+
 	@Test
 	public void testFrameworkIsMandatory() throws Exception {
 		MockRegistry registry = new MockRegistry();

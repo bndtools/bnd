@@ -18,6 +18,10 @@ import aQute.bnd.repository.osgi.OSGiRepository;
 public class Utils {
 
 	public static Repository createRepo(File index, String name, File tmp) throws Exception {
+		return createRepo(index, name, tmp, null);
+	}
+
+	public static Repository createRepo(File index, String name, File tmp, String tags) throws Exception {
 		OSGiRepository repo = new OSGiRepository();
 		HttpClient httpClient = new HttpClient();
 		Map<String, String> map = new HashMap<>();
@@ -25,6 +29,8 @@ public class Utils {
 			.toURI()
 			.toString());
 		map.put("name", name);
+		if (tags != null)
+			map.put("tags", tags);
 		map.put("cache", new File(tmp, name).getAbsolutePath());
 		repo.setProperties(map);
 		Processor p = new Processor();

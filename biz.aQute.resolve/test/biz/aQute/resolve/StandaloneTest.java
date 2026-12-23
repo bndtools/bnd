@@ -21,12 +21,14 @@ import org.osgi.service.repository.Repository;
 import aQute.bnd.build.Container;
 import aQute.bnd.build.Run;
 import aQute.bnd.build.model.EE;
+import aQute.bnd.osgi.Constants;
 import aQute.bnd.osgi.repository.ResourcesRepository;
 import aQute.bnd.osgi.repository.XMLResourceGenerator;
 import aQute.bnd.osgi.resource.MultiReleaseNamespace;
 import aQute.bnd.osgi.resource.ResourceBuilder;
 import aQute.bnd.osgi.resource.ResourceUtils;
 import aQute.bnd.repository.osgi.OSGiRepository;
+import aQute.bnd.service.Strategy;
 import aQute.lib.io.IO;
 
 public class StandaloneTest {
@@ -82,6 +84,53 @@ public class StandaloneTest {
 			SortedSet<EE> ees = EE.getEEsFromRequirement(requirement.toString());
 			System.out.println(ees);
 			assertThat(ees).contains(ee);
+		}
+	}
+
+	/**
+	 * The gogo runtime is in both repositories. The -phases of the standalone
+	 * bndrun must be used to resolve and to find the run bundles.
+	 */
+	@Test
+	public void testPhases(@TempDir
+	File dir) throws Exception {
+		for (String repo : List.of("repo1", "repo3")) {
+			File target = new File(dir, repo);
+			IO.copy(IO.getFile("testdata/" + repo), target);
+			ResourcesRepository resources = new ResourcesRepository();
+			for (File jar : target.listFiles())
+				resources.add(ResourceBuilder.parse(jar, null));
+			XMLResourceGenerator xml = new XMLResourceGenerator();
+			xml.repository(resources);
+			xml.save(new File(dir, repo + ".xml"));
+		}
+		File bndrun = new File(dir, "test.bndrun");
+		IO.store("""
+			-standalone: repo1.xml;name=one;tags=one, repo3.xml;name=three;tags=three
+			-phases: resolve;tags=three, runtime;tags=one
+			-runrequires: bnd.identity;id=org.apache.felix.gogo.runtime
+			-runfw: org.apache.felix.framework
+			-runee: JavaSE-1.8
+			""", bndrun);
+
+		try (Bndrun run = (Bndrun) Bndrun.createRun(null, bndrun)) {
+			// the framework is only in repo3
+			RunResolution resolution = run.resolve();
+			assertThat(resolution.isOK()).as("%s", resolution.log)
+				.isTrue();
+			assertThat(resolution.getOrderedResources()).allSatisfy(
+				r -> assertThat(ResourceUtils.getLocations(r)
+					.keySet()).allMatch(uri -> uri.getPath()
+						.contains("/repo3/")));
+
+			assertThat(run.getBundles(Strategy.HIGHEST, "org.apache.felix.gogo.runtime", Constants.RUNBUNDLES))
+				.singleElement()
+				.satisfies(c -> assertThat(c.getFile()
+					.getParentFile()
+					.getName()).isEqualTo("one"));
+			assertThat(run.getBundles(Strategy.HIGHEST, "org.apache.felix.framework", Constants.RUNFW))
+				.singleElement()
+				.satisfies(c -> assertThat(c.getError()).isNotNull());
 		}
 	}
 

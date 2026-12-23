@@ -275,6 +275,35 @@ public interface Constants {
 	 */
 	String		REPOTAGS_RESOLVE							= "resolve";
 
+	/**
+	 * Defines which tagged repositories are used for which purpose. Each key is
+	 * the name of a phase, the {@link #PHASES_TAGS_ATTRIBUTE} attribute selects
+	 * the repositories. See {@code aQute.bnd.build.RepositoryPhases}.
+	 */
+	String		PHASES										= "-phases";
+	String		PHASES_TAGS_ATTRIBUTE						= "tags";
+	/**
+	 * Phase for the repositories used by {@link #BUILDPATH}
+	 */
+	String		PHASE_BUILD									= "build";
+	/**
+	 * Phase for the repositories used by {@link #TESTPATH}
+	 */
+	String		PHASE_TEST									= "test";
+	/**
+	 * Phase for the repositories used when resolving and by {@link #DISTRO}
+	 */
+	String		PHASE_RESOLVE								= "resolve";
+	/**
+	 * Phase for the repositories used by {@link #RUNBUNDLES}, {@link #RUNPATH}
+	 * and {@link #RUNFW}
+	 */
+	String		PHASE_RUNTIME								= "runtime";
+	/**
+	 * Phase for the repositories used by an IDE to look up sources
+	 */
+	String		PHASE_SOURCES								= "sources";
+
 	String		RUNBLACKLIST								= "-runblacklist";
 	String		RUNREQUIRES									= "-runrequires";
 	String		RUNEE										= "-runee";
@@ -351,7 +380,7 @@ public interface Constants {
 		PRIVATEPACKAGE, CONDITIONALPACKAGE, NOEE, OUTPUTMASK, TESTUNRESOLVED, RUNJDB, RUNENV, RUNEE, EEPROFILE,
 		RUNREQUIRES, EXPORT, GESTALT, BNDDRIVER, CHECK, DISTRO, METATYPE_ANNOTATIONS, METATYPE_ANNOTATIONS_OPTIONS,
 		PACKAGEINFOTYPE, JAVAC_RELEASE, JAVAC_SOURCE, JAVAC_TARGET, JAVAC_PROFILE, JAVAC, JAVA, JAVA_DEBUG, EXPORTTYPE, RUNREMOTE,
-		TESTER, AUGMENT, REQUIRE_BND, GROUPID, STANDALONE, IGNORE_STANDALONE, RUNREPOS, INIT, MAVEN_RELEASE, BUILDREPO,
+		TESTER, AUGMENT, REQUIRE_BND, GROUPID, STANDALONE, IGNORE_STANDALONE, RUNREPOS, PHASES, INIT, MAVEN_RELEASE, BUILDREPO,
 		CONNECTION_SETTINGS, RUNPROVIDEDCAPABILITIES, WORKINGSET, RUNSTORAGE, REPRODUCIBLE, INCLUDEPACKAGE,
 		CDIANNOTATIONS, REMOTEWORKSPACE, MAVEN_DEPENDENCIES, BUILDERIGNORE, STALECHECK, MAVEN_SCOPE, RUNSTARTLEVEL,
 		RUNOPTIONS, RUNSHUTDOWNHOOK, NOCLASSFORNAME, NOPROXYINTERFACES, EXPORT_APIGUARDIAN, RESOLVE, DEFINE_CONTRACT, GENERATE,
@@ -642,6 +671,7 @@ public interface Constants {
 		INCLUDERESOURCE,																																																			//
 		MAKE,																																																						//
 		MAVEN_DEPENDENCIES,																																																			//
+		PHASES,																																																						//
 		PLUGIN,																																																						//
 		PLUGINPATH,																																																					//
 		PREPROCESSMATCHERS,																																																			//

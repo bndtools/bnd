@@ -649,6 +649,14 @@ public class Syntax implements Constants {
 			PEDANTIC + "=true",
 			"true,false", Verifier.TRUEORFALSEPATTERN),
 
+		new Syntax(PHASES,
+			"Define which tagged repositories are used for which purpose. A phase uses the repositories that have at least one of its tags, and all repositories without tags.",
+			PHASES + "=build;tags='compile', resolve;tags='compile,runtime'",
+			String.join(",", PHASE_BUILD, PHASE_TEST, PHASE_RESOLVE, PHASE_RUNTIME, PHASE_SOURCES), null,
+			new Syntax(PHASES_TAGS_ATTRIBUTE,
+				"A comma separated list of tags, globs are allowed. An empty list selects only the repositories without tags.",
+				PHASES_TAGS_ATTRIBUTE + "='compile,eclipse_*'", null, null)),
+
 		new Syntax(PROPERTYCONFLICTS,
 			"Report duplicate property definitions and shadowed plain merged properties. Defaults to off, or warning with -pedantic. Error fails the build.",
 			PROPERTYCONFLICTS + ": error", "off,warning,error", Pattern.compile("off|warning|error")),
