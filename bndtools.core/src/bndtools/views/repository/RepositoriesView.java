@@ -105,6 +105,7 @@ import org.osgi.resource.Requirement;
 import org.osgi.service.event.Event;
 import org.osgi.service.repository.Repository;
 
+import aQute.bnd.build.RepositoryPhases;
 import aQute.bnd.build.Workspace;
 import aQute.bnd.exceptions.Exceptions;
 import aQute.bnd.header.Attrs;
@@ -173,6 +174,10 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 	private String									advancedSearchState;
 	private Action									offlineAction;
 	private Action showFeaturesAction;
+	private Action									showPhasesAction;
+	private StackLayout								stackLayout;
+	private Composite								mainPanel;
+	private RepositoryPhasesTable					phasesTable;
 	private final IEventBroker						eventBroker					= PlatformUI.getWorkbench()
 		.getService(IEventBroker.class);
 
@@ -402,7 +407,7 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 	public void createPartControl(final Composite parent) {
 		// CREATE CONTROLS
 
-		final StackLayout stackLayout = new StackLayout();
+		stackLayout = new StackLayout();
 		parent.setLayout(stackLayout);
 
 		FormToolkit toolkit = new FormToolkit(parent.getDisplay());
@@ -435,7 +440,8 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 		stackLayout.topControl = defaultParent;
 		parent.layout();
 
-		final Composite mainPanel = new Composite(parent, SWT.NONE);
+		mainPanel = new Composite(parent, SWT.NONE);
+		phasesTable = new RepositoryPhasesTable(parent);
 		filterPanel = filterPart.createControl(mainPanel, 5, 5);
 		Tree tree = new Tree(mainPanel, SWT.FULL_SELECTION | SWT.MULTI);
 		filterPanel.setBackground(tree.getBackground());
@@ -454,15 +460,14 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 				super.inputChanged(viewer, oldInput, newInput);
 
 				if (newInput != null) {
-					stackLayout.topControl = mainPanel;
+					showTreeOrPhases();
+					showPhasesAction.setEnabled(true);
 
 					advancedSearchAction.setEnabled(true);
 					refreshAction.setEnabled(true);
 					collapseAllAction.setEnabled(true);
 
 					configureOfflineAction();
-
-					parent.layout();
 				}
 			}
 		};
@@ -840,6 +845,36 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 			event -> handleOpenAdvancedSearch(event));
 	}
 
+	/**
+	 * Show the tree or, when the phases are selected, an updated table with the
+	 * phases.
+	 */
+	private void showTreeOrPhases() {
+		boolean phases = showPhasesAction.isChecked();
+		if (phases) {
+			phasesTable.setContent(RepositoryPhasesTable.Content.of(getPhases(), getRepositories()));
+		}
+		stackLayout.topControl = phases ? phasesTable : mainPanel;
+		phasesTable.getParent()
+			.layout();
+	}
+
+	private RepositoryPhases getPhases() {
+		File file = bndrun;
+		if (file == null) {
+			Workspace workspace = Central.getWorkspaceIfPresent();
+			return RepositoryPhases.of(workspace != null ? workspace : new Processor());
+		}
+
+		// The workspace of a standalone bndrun only has its plugins
+		try (Processor processor = new Processor()) {
+			processor.setProperties(file);
+			return RepositoryPhases.of(processor);
+		} catch (IOException e) {
+			throw Exceptions.duck(e);
+		}
+	}
+
 	private void configureOfflineAction() {
 		Workspace workspace = getViewWorkspace();
 		if (workspace == null) {
@@ -882,7 +917,10 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 
 	@Override
 	public void setFocus() {
-		filterPart.setFocus();
+		if (stackLayout.topControl == phasesTable)
+			phasesTable.setFocus();
+		else
+			filterPart.setFocus();
 	}
 
 	private static File[] convertSelectionToFiles(ISelection selection) {
@@ -974,6 +1012,16 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 	}
 
 	void createActions() {
+		showPhasesAction = new Action("Show Repository Phases", IAction.AS_CHECK_BOX) {
+			@Override
+			public void run() {
+				showTreeOrPhases();
+			}
+		};
+		showPhasesAction.setEnabled(false);
+		showPhasesAction.setToolTipText("Show which repositories are used to build, test, resolve and run");
+		showPhasesAction.setImageDescriptor(Icons.desc("checked"));
+
 		showFeaturesAction = new Action("Show Eclipse Features", IAction.AS_CHECK_BOX) {
 			@Override
 			public void run() {
@@ -1268,6 +1316,7 @@ public class RepositoriesView extends ViewPart implements RepositoriesViewRefres
 	private void fillToolBar(IToolBarManager toolBar) {
 		toolBar.add(advancedSearchAction);
 		toolBar.add(showFeaturesAction);
+		toolBar.add(showPhasesAction);
 		toolBar.add(downloadAction);
 		toolBar.add(new Separator());
 		toolBar.add(refreshAction);

@@ -6,6 +6,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Tree;
@@ -15,6 +16,7 @@ import org.eclipse.swtbot.eclipse.finder.matchers.WidgetMatcherFactory;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
 import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotTable;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotToolbarToggleButton;
 import org.eclipse.ui.PlatformUI;
 import org.junit.jupiter.api.AfterEach;
@@ -159,6 +161,32 @@ class StandaloneRepositoriesViewSwtbotTest extends AbstractFeatureSwtbotTest {
 
 		SWTBotToolbarToggleButton unpinned = view.toolbarToggleButton("Pin: keep the current repositories");
 		assertThat(unpinned.isChecked()).isFalse();
+	}
+
+	@Test
+	void phasesTableShowsThePhasesOfTheBndrun() throws Exception {
+		File bndrun = createBndrun("phases.bndrun");
+		IO.store(IO.collect(bndrun)
+			.replace("poll.time=-1", "poll.time=-1; tags=evaluation") + "-phases: runtime;tags=other\n", bndrun);
+		SWTBotView view = openStandaloneView(bndrun);
+		waitForRepository(view, STANDALONE_REPO, BUNDLES);
+
+		SWTBotToolbarToggleButton phases = view
+			.toolbarToggleButton("Show which repositories are used to build, test, resolve and run");
+		phases.click();
+
+		SWTBotTable table = view.bot()
+			.table();
+		assertThat(table.columns()).containsExactly("Repository", "Tags", "(build)", "(test)", "(resolve)", "runtime",
+			"(sources)");
+		int row = table.indexOf(STANDALONE_REPO, "Repository");
+		assertThat(row).isNotNegative();
+		assertThat(IntStream.range(1, table.columnCount())
+			.mapToObj(column -> table.cell(row, column))).containsExactly("evaluation", "\u2713", "\u2713", "", "",
+				"\u2713");
+
+		phases.click();
+		waitForRepository(view, STANDALONE_REPO, BUNDLES);
 	}
 
 	private void waitForTitle(String title) {
