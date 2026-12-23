@@ -21,6 +21,8 @@ In both cases there is an _ordered_ list of repositories. In the `-standalone` i
 If `-runrepos` is ommited then all repositories having either no tags or the tag `resolve` will be included for resolution.
 You can exclude certain repositories by assigning it a tag different than `resolve` (e.g. `<<EMTPY>>` or `foobar`). See [Tagging of repository plugins](/plugins/#tagging-of-repository-plugins) for more details.
 
+The `resolve` phase of the [-phases](phases.html) instruction can select other tags than `resolve`. The `-runrepos` instruction then selects from the repositories in that phase.
+
 
 **Note** The name of a repository is not well defined. It is either the name of the repository or the `toString()` result. In the later case the name is sometimes a bit messy.
 

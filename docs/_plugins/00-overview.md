@@ -73,3 +73,25 @@ Repository plugins are usually referenced in `cnf/build.bnd` and implement the [
 
 The `tags` property of repositories' configuration allows to add a comma separated list of tags to a repository. These tags will be used for filtering a list of repositories.
 For example the [-runrepos](/instructions/runrepos.html) instruction in `.bndrun` considers only those repositories for resolution which have either the `resolve` tag or no `tags` property defined. This allows including and excluding repositories based on their tags.
+
+The [-phases](/instructions/phases.html) instruction uses the tags to define which repositories are used for the `-buildpath`, the `-testpath`, resolving, running and finding sources. For example, compile against one set of repositories and resolve against another:
+
+```
+-plugin.ecl437: \
+	aQute.bnd.repository.p2.provider.P2Repository; \
+		name = "Eclipse 4.37"; \
+		url  = "https://download.eclipse.org/releases/2025-09/"; \
+		tags = "compile_ecl_4.37"
+
+-plugin.ecl438: \
+	aQute.bnd.repository.p2.provider.P2Repository; \
+		name = "Eclipse 4.38"; \
+		url  = "https://download.eclipse.org/releases/2025-12/"; \
+		tags = "compile_ecl_4.38"
+
+-phases: \
+	build;   tags="compile_ecl_4.37", \
+	resolve; tags="compile_ecl_4.38"
+```
+
+A repository without tags is used in every phase.

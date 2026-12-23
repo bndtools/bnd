@@ -9,4 +9,6 @@ The `-testpath` instruction specifies JARs from a repository that should be adde
 
 This is useful for ensuring that all necessary test dependencies are available during test execution without including them in the main runtime classpath.
 
+By default an entry can come from any repository. The `test` phase of the [-phases](phases.html) instruction restricts the repositories by their tags. If there is no `test` phase then the `build` phase is used.
+
 An entry can also reference an Eclipse feature, which expands to the bundles of the feature, see [-buildpath](buildpath.html#eclipse-features).
