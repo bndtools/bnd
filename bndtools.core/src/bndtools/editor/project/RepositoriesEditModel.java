@@ -10,10 +10,12 @@ import java.util.Set;
 import org.bndtools.utils.collections.CollectionUtils;
 import org.osgi.service.repository.Repository;
 
+import aQute.bnd.build.RepositoryPhases;
 import aQute.bnd.build.Run;
 import aQute.bnd.build.Workspace;
 import aQute.bnd.build.model.BndEditModel;
 import aQute.bnd.build.model.clauses.HeaderClause;
+import aQute.bnd.exceptions.Exceptions;
 import aQute.bnd.osgi.Constants;
 import aQute.bnd.osgi.Processor;
 import aQute.bnd.service.RepositoryPlugin;
@@ -31,8 +33,8 @@ class RepositoriesEditModel {
 
 	RepositoriesEditModel(BndEditModel model) {
 		this.model = model;
-		this.pluginOrder = model.getWorkspace()
-			.getPlugins(Repository.class, Constants.REPOTAGS_RESOLVE);
+		this.pluginOrder = getPhases(model).filter(Constants.PHASE_RESOLVE, model.getWorkspace()
+			.getPlugins(Repository.class));
 		this.standalone = model.getStandaloneLinks();
 		this.runrepos = model.getRunRepos();
 		this.ignoreStandalone = model.getIgnoreStandalone();
@@ -58,6 +60,17 @@ class RepositoriesEditModel {
 		}
 	}
 
+
+	/**
+	 * The phases as defined in the editor, including changes that are not saved
+	 */
+	static RepositoryPhases getPhases(BndEditModel model) {
+		try {
+			return RepositoryPhases.of(model.getProperties());
+		} catch (Exception e) {
+			throw Exceptions.duck(e);
+		}
+	}
 
 	private Repository find(String sought) {
 		for (Repository r : pluginOrder) {

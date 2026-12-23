@@ -21,6 +21,7 @@ import org.eclipse.ui.forms.widgets.FormToolkit;
 import org.eclipse.ui.forms.widgets.Section;
 
 import aQute.bnd.build.Project;
+import aQute.bnd.build.RepositoryPhases;
 import aQute.bnd.build.Workspace;
 import aQute.bnd.build.WorkspaceRepository;
 import aQute.bnd.build.model.BndEditModel;
@@ -195,7 +196,7 @@ public class AvailableBundlesPart extends BndEditorPart implements RepositoriesV
 	@Override
 	protected String[] getProperties() {
 		return new String[] {
-			Constants.RUNREPOS, BndEditModel.PROP_WORKSPACE
+			Constants.RUNREPOS, Constants.PHASES, BndEditModel.PROP_WORKSPACE
 		};
 	}
 
@@ -214,7 +215,12 @@ public class AvailableBundlesPart extends BndEditorPart implements RepositoriesV
 			return Collections.emptyList();
 		}
 		try {
-			return RepositoryUtils.listRepositories(workspace, true);
+			List<RepositoryPlugin> repositories = RepositoryUtils.listRepositories(workspace, true);
+			RepositoryPhases phases = RepositoriesEditModel.getPhases(model);
+			// The implicit resolve tag does not restrict this list
+			return phases.getDefined()
+				.contains(Constants.PHASE_RESOLVE) ? phases.filter(Constants.PHASE_RESOLVE, repositories)
+					: repositories;
 		} catch (Exception e) {
 			return Collections.emptyList();
 		}

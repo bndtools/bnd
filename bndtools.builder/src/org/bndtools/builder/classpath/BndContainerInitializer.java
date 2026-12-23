@@ -319,7 +319,7 @@ public class BndContainerInitializer extends ClasspathContainerInitializer imple
 				logger.logError(error.location().message, e);
 			}
 
-			builder.entries(BndContainerSourceManager.loadAttachedSources(project, builder.entries()));
+			builder.entries(BndContainerSourceManager.loadAttachedSources(project, model, builder.entries()));
 
 			if (!init) {
 				IClasspathContainer container = getClasspathContainer(javaProject);

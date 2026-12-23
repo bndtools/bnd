@@ -410,7 +410,7 @@ public class RepositorySelectionPart extends BndEditorPart implements IResourceC
 	@Override
 	protected String[] getProperties() {
 		return new String[] {
-			Constants.RUNREPOS, BndEditModel.PROP_WORKSPACE
+			Constants.RUNREPOS, Constants.PHASES, BndEditModel.PROP_WORKSPACE
 		};
 	}
 

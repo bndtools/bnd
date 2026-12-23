@@ -36,8 +36,11 @@ import org.eclipse.jdt.core.IClasspathAttribute;
 import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.JavaCore;
 
+import aQute.bnd.build.Project;
+import aQute.bnd.build.RepositoryPhases;
 import aQute.bnd.build.WorkspaceRepository;
 import aQute.bnd.header.Attrs;
+import aQute.bnd.osgi.Constants;
 import aQute.bnd.osgi.Domain;
 import aQute.bnd.service.RepositoryPlugin;
 import aQute.bnd.service.Strategy;
@@ -92,15 +95,18 @@ public class BndContainerSourceManager {
 
 	/**
 	 * Return (a potentially modified) list of {@link IClasspathEntry} instances
-	 * that will have any previously persisted attached sources added.
+	 * that will have any previously persisted attached sources added. Other
+	 * sources are looked up in the repositories of the sources phase of the
+	 * given model.
 	 */
-	public static List<IClasspathEntry> loadAttachedSources(final IProject project,
+	public static List<IClasspathEntry> loadAttachedSources(final IProject project, final Project model,
 		final List<IClasspathEntry> classPathEntries) throws CoreException {
 		if (classPathEntries.isEmpty()) {
 			return classPathEntries;
 		}
 
-		final List<RepositoryPlugin> repositories = RepositoryUtils.listRepositories(true);
+		final List<RepositoryPlugin> repositories = RepositoryPhases.of(model)
+			.filter(Constants.PHASE_SOURCES, RepositoryUtils.listRepositories(true));
 		final Properties props = loadSourceAttachmentProperties(project);
 
 		final List<IClasspathEntry> configuredClassPathEntries = new ArrayList<>(classPathEntries.size());

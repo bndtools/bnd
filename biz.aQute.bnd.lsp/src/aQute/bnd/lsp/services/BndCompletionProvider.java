@@ -378,7 +378,7 @@ public class BndCompletionProvider {
 	}
 
 	private void addValuePatternCompletions(List<CompletionItem> items, String key) {
-		Syntax s = Syntax.HELP.get(key);
+		Syntax s = syntaxFor(key);
 		if (s != null && s.getValues() != null) {
 			for (String val : s.getValues()
 				.split(",")) {

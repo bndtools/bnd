@@ -4,6 +4,7 @@ import static aQute.bnd.osgi.Constants.BSN_SOURCE_SUFFIX;
 
 import java.io.File;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -18,7 +19,10 @@ import org.eclipse.debug.core.sourcelookup.containers.AbstractSourceContainer;
 import org.eclipse.debug.core.sourcelookup.containers.ExternalArchiveSourceContainer;
 
 import aQute.bnd.build.Container;
+import aQute.bnd.build.Project;
+import aQute.bnd.build.RepositoryPhases;
 import aQute.bnd.build.WorkspaceRepository;
+import aQute.bnd.osgi.Constants;
 import aQute.bnd.service.RepositoryPlugin;
 import aQute.bnd.service.RepositoryPlugin.DownloadListener;
 import aQute.bnd.version.Version;
@@ -77,7 +81,7 @@ public class BundleSourceContainer extends AbstractSourceContainer {
 		// Look for possible source bundle.
 		final String sourceBSN = bundle.getBundleSymbolicName() + BSN_SOURCE_SUFFIX;
 		final Version version = new Version(bundle.getVersion());
-		for (RepositoryPlugin repo : RepositoryUtils.listRepositories(true)) {
+		for (RepositoryPlugin repo : getSourceRepositories()) {
 			if (repo == null || repo instanceof WorkspaceRepository) {
 				continue;
 			}
@@ -118,6 +122,18 @@ public class BundleSourceContainer extends AbstractSourceContainer {
 		delegate.set(new ExternalArchiveSourceContainer(bundle.getFile()
 			.toString(), false));
 		flag.countDown();
+	}
+
+	/**
+	 * The repositories in the sources phase of the project or bndrun that uses
+	 * the bundle.
+	 */
+	private List<RepositoryPlugin> getSourceRepositories() {
+		List<RepositoryPlugin> repositories = RepositoryUtils.listRepositories(true);
+		Project project = bundle.getProject();
+		return project == null ? repositories
+			: RepositoryPhases.of(project)
+				.filter(Constants.PHASE_SOURCES, repositories);
 	}
 
 	@Override
