@@ -50,7 +50,7 @@ import org.gradle.work.DisableCachingByDefault;
  * builds.</li>
  * <li>bundles - The bundles to added to a FileSetRepository for non-Bnd
  * Workspace builds. The default is "sourceSets.main.runtimeClasspath" plus
- * "configurations.archives.artifacts.files". This must not be used for Bnd
+ * "configurations.archives.artifacts.files" when present. This must not be used for Bnd
  * Workspace builds.</li>
  * <li>javaLauncher - Configures the default java executable to be used for
  * execution.</li>

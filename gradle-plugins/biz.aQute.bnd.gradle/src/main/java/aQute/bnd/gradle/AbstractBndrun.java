@@ -64,7 +64,7 @@ import org.gradle.work.NormalizeLineEndings;
  * set.</li>
  * <li>bundles - The bundles to added to a FileSetRepository for non-Bnd
  * Workspace builds. The default is "sourceSets.main.runtimeClasspath" plus
- * "configurations.archives.artifacts.files". This must not be used for Bnd
+ * "configurations.archives.artifacts.files" when present. This must not be used for Bnd
  * Workspace builds.</li>
  * <li>ignoreFailures - If true the task will not fail if the execution fails.
  * The default is false.</li>
@@ -262,10 +262,12 @@ public abstract class AbstractBndrun extends DefaultTask {
 				.getRelease()
 				.map(Object::toString)
 				.getOrElse(t.getTargetCompatibility()));
+		// The archives configuration is deprecated and removed in Gradle 10. When
+		// it is absent, this list will be empty.
 		Configuration archivesConfiguration = project.getConfigurations()
-			.getByName(Dependency.ARCHIVES_CONFIGURATION);
-		artifacts = archivesConfiguration.getArtifacts()
-			.getFiles();
+			.findByName(Dependency.ARCHIVES_CONFIGURATION);
+		artifacts = (archivesConfiguration != null) ? archivesConfiguration.getArtifacts()
+			.getFiles() : objects.fileCollection();
 		properties = objects.mapProperty(String.class, Object.class);
 		offline = objects.property(Boolean.class)
 			.convention(Boolean.valueOf(project.getGradle()
