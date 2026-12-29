@@ -48,7 +48,6 @@ import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.UnknownDomainObjectException;
 import org.gradle.api.artifacts.ConfigurationContainer;
-import org.gradle.api.artifacts.Dependency;
 import org.gradle.api.artifacts.dsl.ArtifactHandler;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.file.ConfigurableFileCollection;
@@ -60,6 +59,7 @@ import org.gradle.api.logging.Logger;
 import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.plugins.BasePluginExtension;
 import org.gradle.api.plugins.ExtensionContainer;
+import org.gradle.api.plugins.ExtraPropertiesExtension;
 import org.gradle.api.plugins.HelpTasksPlugin;
 import org.gradle.api.plugins.JavaBasePlugin;
 import org.gradle.api.plugins.JavaPlugin;
@@ -156,7 +156,7 @@ public class BndPlugin implements Plugin<Project> {
 				.getTestResultsDir()
 				.value(layout.getBuildDirectory()
 					.dir(bndProject.getProperty("test-reports", "test-reports")));
-			String bnd_defaultTask = (String) project.findProperty("bnd_defaultTask");
+			String bnd_defaultTask = findDefaultTask(project, workspace);
 			if (Objects.nonNull(bnd_defaultTask)) {
 				project.setDefaultTasks(Strings.split(bnd_defaultTask));
 			}
@@ -167,8 +167,7 @@ public class BndPlugin implements Plugin<Project> {
 				.getArtifacts()
 				.clear();
 			if (!isGradleCompatible("9.0")) { // only for pre 9.0
-				//@SuppressWarnings("deprecation")
-				configurations.getByName(Dependency.ARCHIVES_CONFIGURATION)
+				configurations.getByName("archives")
 					.getArtifacts()
 					.clear();
 			}
@@ -178,7 +177,7 @@ public class BndPlugin implements Plugin<Project> {
 				artifacts.add(JavaPlugin.RUNTIME_ONLY_CONFIGURATION_NAME, deliverable,
 					cpa -> cpa.builtBy(JavaPlugin.JAR_TASK_NAME));
 				if (!isGradleCompatible("9.0")) { // only for pre 9.0
-					artifacts.add(Dependency.ARCHIVES_CONFIGURATION, deliverable,
+					artifacts.add("archives", deliverable,
 						cpa -> cpa.builtBy(JavaPlugin.JAR_TASK_NAME));
 				}
 			});
@@ -562,19 +561,40 @@ public class BndPlugin implements Plugin<Project> {
 				t.dependsOn(getBuildDependencies(JavaPlugin.JAR_TASK_NAME));
 			});
 
+			final String buildNeededTaskName = "buildNeeded";
+			final String buildDependentsTaskName = "buildDependents";
+
 			TaskProvider<Task> buildDependencies = tasks.register("buildDependencies", t -> {
 				t.setDescription("Assembles and tests all projects this project depends on.");
 				t.setGroup(LifecycleBasePlugin.BUILD_GROUP);
-				t.dependsOn(getTestDependencies(JavaBasePlugin.BUILD_NEEDED_TASK_NAME));
+				t.dependsOn(getTestDependencies(buildNeededTaskName));
 			});
 
-			TaskProvider<Task> buildNeeded = tasks.named(JavaBasePlugin.BUILD_NEEDED_TASK_NAME, t -> {
-				t.dependsOn(buildDependencies);
-			});
+			if (tasks.getNames()
+				.contains(buildNeededTaskName)) {
+				tasks.named(buildNeededTaskName, t -> {
+					t.dependsOn(buildDependencies);
+				});
+			} else {
+				tasks.register(buildNeededTaskName, t -> {
+					t.setDescription("Assembles and tests this project and all projects it depends on.");
+					t.setGroup(LifecycleBasePlugin.BUILD_GROUP);
+					t.dependsOn(buildDependencies, LifecycleBasePlugin.BUILD_TASK_NAME);
+				});
+			}
 
-			TaskProvider<Task> buildDependents = tasks.named(JavaBasePlugin.BUILD_DEPENDENTS_TASK_NAME, t -> {
-				t.dependsOn(getDependents(JavaBasePlugin.BUILD_DEPENDENTS_TASK_NAME));
-			});
+			if (tasks.getNames()
+				.contains(buildDependentsTaskName)) {
+				tasks.named(buildDependentsTaskName, t -> {
+					t.dependsOn(getDependents(buildDependentsTaskName));
+				});
+			} else {
+				tasks.register(buildDependentsTaskName, t -> {
+					t.setDescription("Assembles and tests this project and all projects that depend on it.");
+					t.setGroup(LifecycleBasePlugin.BUILD_GROUP);
+					t.dependsOn(getDependents(buildDependentsTaskName), LifecycleBasePlugin.BUILD_TASK_NAME);
+				});
+			}
 
 			Provider<ReleaseCounterService> releaseCounter =
 			    project.getGradle().getSharedServices().registerIfAbsent(
@@ -906,7 +926,11 @@ public class BndPlugin implements Plugin<Project> {
 			// This effectively claims the resource and prevents
 			// tasks claiming the same resource from executing concurrently.
 			// -noparallel: launchpad;task="test,echo"
-			Project noparallel = workspace.hasProperty("cnf") ? (Project) workspace.property("cnf") : workspace;
+			ExtraPropertiesExtension workspaceExt = workspace.getExtensions()
+				.getExtraProperties();
+			Project noparallel = (workspaceExt.has("cnf") && (workspaceExt.get("cnf") instanceof Project cnfProject))
+				? cnfProject
+				: workspace;
 
 			bndProject.getMergedParameters("-noparallel")
 				.forEach((key, attrs) -> {
@@ -1019,6 +1043,24 @@ public class BndPlugin implements Plugin<Project> {
 			}
 			throw new GradleException(String.format(str, p.getName(), errorCount));
 		}
+	}
+
+	private static String findDefaultTask(Project project, Project workspace) {
+		ExtraPropertiesExtension projectExt = project.getExtensions()
+			.getExtraProperties();
+		if (projectExt.has("bnd_defaultTask")) {
+			return Objects.toString(projectExt.get("bnd_defaultTask"), null);
+		}
+		ExtraPropertiesExtension workspaceExt = workspace.getExtensions()
+			.getExtraProperties();
+		if (workspaceExt.has("bnd_defaultTask")) {
+			return Objects.toString(workspaceExt.get("bnd_defaultTask"), null);
+		}
+		Object value = project.findProperty("bnd_defaultTask");
+		if (Objects.isNull(value)) {
+			value = workspace.findProperty("bnd_defaultTask");
+		}
+		return Objects.toString(value, null);
 	}
 
 	private Optional<String> optional(String value) {

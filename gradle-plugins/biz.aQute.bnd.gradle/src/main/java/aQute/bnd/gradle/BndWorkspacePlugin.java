@@ -28,6 +28,7 @@ import org.gradle.api.file.Directory;
 import org.gradle.api.initialization.Settings;
 import org.gradle.api.internal.plugins.DslObject;
 import org.gradle.api.invocation.Gradle;
+import org.gradle.api.plugins.ExtensionAware;
 import org.gradle.api.plugins.ExtraPropertiesExtension;
 import org.gradle.api.tasks.Delete;
 import org.gradle.internal.metaobject.DynamicInvokeResult;
@@ -284,6 +285,25 @@ public class BndWorkspacePlugin implements Plugin<Object> {
 	}
 
 	/**
+	 * Find the Bnd Workspace in the project hierarchy without triggering
+	 * Gradle's deprecated implicit parent-project property lookup.
+	 *
+	 * @param project The Gradle project to start searching from.
+	 * @return The Bnd Workspace, or {@code null} if none is set in the
+	 *         hierarchy.
+	 */
+	static Workspace findBndWorkspace(Project project) {
+		for (Project p = project; Objects.nonNull(p); p = p.getParent()) {
+			ExtraPropertiesExtension ext = p.getExtensions()
+				.getExtraProperties();
+			if (ext.has("bndWorkspace") && (ext.get("bndWorkspace") instanceof Workspace workspace)) {
+				return workspace;
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * Return the Bnd Workspace for the specified Gradle project.
 	 *
 	 * @param workspace The Gradle project for the workspace.
@@ -294,13 +314,15 @@ public class BndWorkspacePlugin implements Plugin<Object> {
 		ExtraPropertiesExtension ext = workspace.getExtensions()
 			.getExtraProperties();
 		/* Initialize the Bnd workspace */
-		String bnd_cnf = (String) workspace.findProperty("bnd_cnf");
+		String bnd_cnf = ext.has("bnd_cnf") ? Objects.toString(ext.get("bnd_cnf"), null)
+			: Objects.toString(workspace.findProperty("bnd_cnf"), null);
 		if (Objects.isNull(bnd_cnf)) {
 			// if not passed from settings
 			bnd_cnf = Workspace.CNFDIR;
 			ext.set("bnd_cnf", bnd_cnf);
 		}
-		Workspace bndWorkspace = (Workspace) workspace.findProperty("bndWorkspace");
+		Workspace bndWorkspace = (ext.has("bndWorkspace") && (ext.get("bndWorkspace") instanceof Workspace ws)) ? ws
+			: null;
 		if (Objects.isNull(bndWorkspace)) {
 			// if not passed from settings
 			Workspace.setDriver(Constants.BNDDRIVER_GRADLE);
@@ -316,7 +338,7 @@ public class BndWorkspacePlugin implements Plugin<Object> {
 		}
 
 		/* Configure cnf project */
-		Project cnfProject = (Project) workspace.findProperty("cnf");
+		Project cnfProject = (ext.has("cnf") && (ext.get("cnf") instanceof Project p)) ? p : null;
 		if (Objects.isNull(cnfProject)) {
 			cnfProject = workspace.findProject(bnd_cnf);
 			if (Objects.nonNull(cnfProject)) {
@@ -337,8 +359,12 @@ public class BndWorkspacePlugin implements Plugin<Object> {
 	}
 
 	private static void bndWorkspaceConfigure(Workspace workspace, Gradle gradle) {
-		ExtraPropertiesExtension ext = new DslObject(gradle).getExtensions()
-			.getExtraProperties();
+		Object target = gradle;
+		ExtraPropertiesExtension ext = (target instanceof ExtensionAware extensionAware)
+			? extensionAware.getExtensions()
+				.getExtraProperties()
+			: new DslObject(gradle).getExtensions()
+				.getExtraProperties();
 		if (ext.has("bndWorkspaceConfigure")) {
 			Object bndWorkspaceConfigure = ext.get("bndWorkspaceConfigure");
 			if (bndWorkspaceConfigure instanceof Closure<?> closure) {

@@ -1,10 +1,11 @@
-import org.apache.tools.ant.taskdefs.condition.Os
 import aQute.bnd.osgi.Constants
+import aQute.lib.io.IO
 
 tasks.named("testOSGi") {
 	description = "Bndtools Core Integration tests"
 	var arch = System.getProperty("os.arch")
-	if (Os.isFamily(Os.FAMILY_WINDOWS)) {
+	var osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT)
+	if (IO.isWindows()) {
 		/*
 		 * The local Windows OSGi integration test run is not reliable: the
 		 * workspace importer can fail to delete generated workspace files due
@@ -13,12 +14,10 @@ tasks.named("testOSGi") {
 		 */
 		enabled = !bnd.is(Constants.NOJUNITOSGI) && Boolean.parseBoolean(System.getenv("CI"))
 		bndrun = file("test.win32.x86_64.bndrun")
-	} else if (Os.isFamily(Os.FAMILY_MAC)) {
-		// This has to come before the check for Unix as MacOS also
-		// returns true for Unix
+	} else if (osName.contains("mac") || osName.contains("darwin")) {
 		enabled = !bnd.is(Constants.NOJUNITOSGI)
 		bndrun = file("test.cocoa.macosx.${arch}.bndrun")
-	} else if (Os.isFamily(Os.FAMILY_UNIX)) {
+	} else if (File.pathSeparatorChar == (char) ':') {
 		enabled = !bnd.is(Constants.NOJUNITOSGI)
 		bndrun = file("test.gtk.linux.x86_64.bndrun")
 	} else {

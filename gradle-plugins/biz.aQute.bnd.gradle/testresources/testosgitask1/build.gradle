@@ -10,6 +10,10 @@ plugins {
 }
 
 version = '1.0.0'
+// Simulate Gradle 10, which removes the archives configuration
+if (providers.gradleProperty('removeArchives').isPresent()) {
+	configurations.removeIf { it.name == 'archives' }
+}
 java {
 	sourceCompatibility = '17'
 	targetCompatibility = '17'

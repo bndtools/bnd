@@ -1,7 +1,7 @@
-import org.apache.tools.ant.taskdefs.condition.Os
+import aQute.lib.io.IO
 
 tasks.named("test") {
-	if (Os.isFamily(Os.FAMILY_WINDOWS) && !Boolean.parseBoolean(System.getenv("CI"))) {
+	if (IO.isWindows() && !Boolean.parseBoolean(System.getenv("CI"))) {
 		reports {
 			html.required = false
 		}

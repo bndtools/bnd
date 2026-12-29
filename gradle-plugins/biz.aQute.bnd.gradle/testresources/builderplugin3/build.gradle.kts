@@ -8,7 +8,7 @@ plugins {
 	id("biz.aQute.bnd.builder")
 }
 
-val projectprop by extra("prop.project")
+extra["projectprop"] = "prop.project"
 group = "test.bnd.gradle"
 version = "1.0.0"
 
@@ -23,7 +23,7 @@ dependencies {
 }
 
 tasks.jar {
-	val taskprop by extra("prop.task")
+	extra["taskprop"] = "prop.task"
 	manifest {
 		attributes(mapOf("Implementation-Title" to base.archivesName,
 		"Implementation-Version" to "${'$'}{project.version}",

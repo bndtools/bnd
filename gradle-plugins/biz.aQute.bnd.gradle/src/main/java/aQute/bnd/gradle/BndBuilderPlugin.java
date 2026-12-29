@@ -114,8 +114,10 @@ public class BndBuilderPlugin implements Plugin<Project> {
 				try {
 					Configuration detached = project.getConfigurations()
 						.detachedConfiguration(baselineDep);
-					detached.getResolvedConfiguration()
-						.rethrowFailure();
+					baselineDep = project.getDependencies()
+						.create(project.getObjects()
+							.fileCollection()
+							.from(detached.getFiles()));
 				} catch (ResolveException e) {
 					task.getLogger()
 						.debug("Baseline configuration resolve error {}, adding {} as baseline", e,

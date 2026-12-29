@@ -259,7 +259,7 @@ configurations {
   baseline
 }
 dependencies {
-  baseline("group": group, "name": jar.archiveBaseName) {
+  baseline("${group}:${jar.archiveBaseName.get()}") {
     version {
       strictly "(0,${jar.archiveVersion.get()}["
     }
@@ -373,7 +373,7 @@ The default is _${temporaryDir}_.
 ### bundles
 
 The collection of files to use for locating bundles during the resolve process.
-The default is _${project.sourceSets.main.runtimeClasspath}_ plus _${project.configurations.archives.artifacts.files}_.
+The default is _${project.sourceSets.main.runtimeClasspath}_ plus _${project.configurations.archives.artifacts.files}_ (or _${project.configurations.runtimeElements.allArtifacts.files}_ when the `archives` configuration is not present).
 This property must not be used for and is ignored in Bnd Workspace builds.
 
 ### reportOptional
@@ -432,7 +432,7 @@ The default is _${temporaryDir}_.
 ### bundles
 
 The collection of files to use for locating bundles during the bndrun export.
-The default is _${project.sourceSets.main.runtimeClasspath}_ plus _${project.configurations.archives.artifacts.files}_.
+The default is _${project.sourceSets.main.runtimeClasspath}_ plus _${project.configurations.archives.artifacts.files}_ (or _${project.configurations.runtimeElements.allArtifacts.files}_ when the `archives` configuration is not present).
 This property must not be used for and is ignored in Bnd Workspace builds.
 
 ### properties
@@ -475,7 +475,7 @@ The default is _${temporaryDir}_.
 ### bundles
 
 The collection of files to use for locating bundles during the bndrun execution.
-The default is _${project.sourceSets.main.runtimeClasspath}_ plus _${project.configurations.archives.artifacts.files}_.
+The default is _${project.sourceSets.main.runtimeClasspath}_ plus _${project.configurations.archives.artifacts.files}_ (or _${project.configurations.runtimeElements.allArtifacts.files}_ when the `archives` configuration is not present).
 This property must not be used for and is ignored in Bnd Workspace builds.
 
 ### tests
@@ -602,7 +602,7 @@ The default is _${temporaryDir}_.
 ### bundles
 
 The collection of files to use for locating bundles during the bndrun execution.
-The default is _${project.sourceSets.main.runtimeClasspath}_ plus _${project.configurations.archives.artifacts.files}_.
+The default is _${project.sourceSets.main.runtimeClasspath}_ plus _${project.configurations.archives.artifacts.files}_ (or _${project.configurations.runtimeElements.allArtifacts.files}_ when the `archives` configuration is not present).
 This property must not be used for and is ignored in Bnd Workspace builds.
 
 ### javaLauncher

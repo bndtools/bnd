@@ -54,8 +54,9 @@ tasks.register('baselineDiffignore', Baseline) {
 	description = 'Baseline diffignore'
 	bundle = jarTask
 	baseline = configurations.baseline
+	diffpackages = ['!doubler', '*']
 	diffignore.add('foo.txt')
-	diffignore = ['OSGI-OPT']
+	diffignore = ['OSGI-OPT*']
 	ignoreFailures = false
 }
 
