@@ -41,7 +41,7 @@ jobs:
     - name: Git Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
     - name: Set up Ruby
-      uses: ruby/setup-ruby@c04864c8440636611d91260c6d4f607989d5d39e
+      uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b
       with:
         ruby-version: 3.4.12
         bundler-cache: true
