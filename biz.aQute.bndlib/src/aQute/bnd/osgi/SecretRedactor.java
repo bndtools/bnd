@@ -125,6 +125,9 @@ public final class SecretRedactor {
 			return false;
 		}
 		for (String part : expression.split("[;${}\\s=,:]+")) {
+			if (part.startsWith("-D")) {
+				part = part.substring(2);
+			}
 			if (isSensitiveKey(part)) {
 				return true;
 			}
