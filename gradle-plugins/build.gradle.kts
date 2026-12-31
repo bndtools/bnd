@@ -7,22 +7,22 @@ localrepo?.let {
 	extra.set("maven_repo_local", rootGradle.startParameter.currentDir.resolve(it).normalize().absolutePath)
 }
 
-val clean by tasks.registering {
+tasks.register("clean") {
 	val taskName = name
 	dependsOn(subprojects.map { it.tasks.named(taskName) })
 }
 
-val testClasses by tasks.registering {
+tasks.register("testClasses") {
 	val taskName = name
 	dependsOn(subprojects.map { it.tasks.named(taskName) })
 }
 
-val build by tasks.registering {
+tasks.register("build") {
 	val taskName = name
 	dependsOn(subprojects.map { it.tasks.named(taskName) })
 }
 
-val publish by tasks.registering {
+tasks.register("publish") {
 	val taskName = name
 	dependsOn(subprojects.map { it.tasks.named(taskName) })
 }

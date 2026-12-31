@@ -8,11 +8,17 @@ import java.util.*
 
 plugins {
 	groovy
-	`kotlin-dsl`
+	`java-gradle-plugin`
+	id("org.jetbrains.kotlin.jvm")
+	id("org.jetbrains.kotlin.plugin.sam.with.receiver")
 	id("com.gradle.plugin-publish")
 	id("dev.hargrave.addmavendescriptor")
 	signing
 	jacoco
+}
+
+samWithReceiver {
+	annotation(HasImplicitReceiver::class.qualifiedName!!)
 }
 
 // JaCoCo test coverage is opt-in: -Pjacoco
@@ -25,9 +31,9 @@ interface Injected {
 }
 
 // From gradle.properties
-val bnd_group: String by project
-val bnd_version: String by project
-val bnd_distrepo: String by project
+val bnd_group = providers.gradleProperty("bnd_group").get()
+val bnd_version = providers.gradleProperty("bnd_version").get()
+val bnd_distrepo = providers.gradleProperty("bnd_distrepo").get()
 
 group = bnd_group
 version = bnd_version
@@ -48,7 +54,11 @@ java {
 	withSourcesJar()
 }
 
-val maven_repo_local: String? by rootProject.extra
+val maven_repo_local = if (rootProject.extra.has("maven_repo_local")) {
+	rootProject.extra["maven_repo_local"] as String?
+} else {
+	null
+}
 repositories {
 	mavenLocal {
 		maven_repo_local?.let {
@@ -63,7 +73,7 @@ repositories {
 }
 
 // SourceSet for Kotlin DSL code so that it can be built after the main SourceSet
-val dsl: SourceSet by sourceSets.creating
+val dsl = sourceSets.create("dsl")
 sourceSets {
 	dsl.apply {
 		compileClasspath += main.get().output
@@ -76,19 +86,20 @@ sourceSets {
 }
 
 configurations {
-	dsl.compileOnlyConfigurationName {
+	named(dsl.compileOnlyConfigurationName) {
 		extendsFrom(compileOnly.get())
 	}
-	dsl.implementationConfigurationName {
+	named(dsl.implementationConfigurationName) {
 		extendsFrom(implementation.get())
 	}
-	dsl.runtimeOnlyConfigurationName {
+	named(dsl.runtimeOnlyConfigurationName) {
 		extendsFrom(runtimeOnly.get())
 	}
 }
 
 // Dependencies
 dependencies {
+	add(dsl.compileOnlyConfigurationName, gradleKotlinDsl())
 	implementation("biz.aQute.bnd:biz.aQute.bnd.util:${version}")
 	implementation("biz.aQute.bnd:biz.aQute.bndlib:${version}")
 	implementation("biz.aQute.bnd:biz.aQute.repository:${version}")

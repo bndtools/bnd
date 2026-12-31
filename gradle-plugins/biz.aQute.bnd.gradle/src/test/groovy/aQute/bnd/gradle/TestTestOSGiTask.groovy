@@ -240,4 +240,49 @@ class TestTestOSGiTask extends Specification {
 		testsuite.testcase[0].@name == "testIt"
 		testsuite.testcase[0].@classname == "doubler.impl.DoublerImplOSGiTest"
 	}
+
+	def "Bnd TestOSGi Task runs tests without archives configuration"() {
+		given:
+		String testProject = "testosgitask1"
+		File testProjectDir = new File(testResources, "${testProject}-no-archives").canonicalFile
+		testProjectDir.deleteDir()
+		copyDirectory(new File(testResources, testProject).canonicalFile, testProjectDir)
+		new File(testProjectDir, "settings.gradle").text = "rootProject.name = '${testProject}'\n"
+		File testProjectBuildDir = new File(testProjectDir, "build").canonicalFile
+		String taskname = "testosgi"
+
+		when:
+		def result = TestHelper.getGradleRunner()
+				.withProjectDir(testProjectDir)
+				.withArguments("-Pbnd_version=${bnd_version}", "-PremoveArchives", "--parallel", "--stacktrace", taskname)
+				.withPluginClasspath()
+				.forwardOutput()
+				.build()
+
+		then:
+		result.task(":${taskname}").outcome == SUCCESS
+
+		and: "the project's own bundle was resolved"
+		new File(testProjectBuildDir, "testosgi.bndrun").text.contains("${testProject};version=")
+
+		and: "the OSGi test really ran"
+		File testxml = new File(testProjectBuildDir, "test-results/${taskname}/TEST-${testProject}-1.0.0.xml")
+		testxml.isFile()
+		def testsuite = new XmlSlurper().parse(testxml)
+		testsuite.@tests == 1
+		testsuite.@errors == 0
+		testsuite.@failures == 0
+	}
+
+	private static void copyDirectory(File source, File target) {
+		target.mkdirs()
+		source.eachFile { file ->
+			File destination = new File(target, file.name)
+			if (file.directory) {
+				copyDirectory(file, destination)
+			} else {
+				destination.bytes = file.bytes
+			}
+		}
+	}
 }

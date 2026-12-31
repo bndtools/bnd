@@ -38,6 +38,10 @@ String jacocoVersion = "0.8.16"
 /* Configure the subprojects */
 subprojects {
 	if (pluginManager.hasPlugin("biz.aQute.bnd")) {
+		if (rootProject.ext.has("bndWorkspace") && !project.ext.has("bndWorkspace")) {
+			// Bootstrap compatibility with older published biz.aQute.bnd.gradle on Gradle 10 (#7531)
+			project.ext.set("bndWorkspace", rootProject.ext.get("bndWorkspace"))
+		}
 		if (jacocoEnabled) {
 			apply plugin: "jacoco"
 			repositories {
@@ -67,7 +71,7 @@ subprojects {
 		tasks.named("test") {
 			useJUnitPlatform()
 			if (isCI) {
-				retry {
+				develocity.testRetry {
 					maxRetries = 2
 					maxFailures = 20
 				}
@@ -88,31 +92,43 @@ subprojects {
 			if (!logger.isInfoEnabled()) {
 				var stdOut = [:]
 				var stdErr = [:]
-				onOutput { descriptor, event ->
+				addTestOutputListener({ descriptor, event ->
 					if (event.destination == TestOutputEvent.Destination.StdErr) {
 						stdErr.get(descriptor, []).add(event)
 					} else {
 						stdOut.get(descriptor, []).add(event)
 					}
-				}
-				afterTest { descriptor, result ->
-					var stdErrEvents = stdErr.remove(descriptor)
-					var stdOutEvents = stdOut.remove(descriptor)
-					if (result.resultType == TestResult.ResultType.FAILURE) {
-						if (stdErrEvents && !stdErrEvents.empty) {
-							logger.lifecycle("\n{} > {} STANDARD_ERROR", descriptor.className, descriptor.name)
-							stdErrEvents.each { event ->
-								logger.lifecycle("    {}", event.message.trim())
+				} as TestOutputListener)
+				addTestListener(new TestListener() {
+					@Override
+					void beforeSuite(TestDescriptor suite) {}
+
+					@Override
+					void afterSuite(TestDescriptor suite, TestResult result) {}
+
+					@Override
+					void beforeTest(TestDescriptor testDescriptor) {}
+
+					@Override
+					void afterTest(TestDescriptor descriptor, TestResult result) {
+						var stdErrEvents = stdErr.remove(descriptor)
+						var stdOutEvents = stdOut.remove(descriptor)
+						if (result.resultType == TestResult.ResultType.FAILURE) {
+							if (stdErrEvents && !stdErrEvents.empty) {
+								logger.lifecycle("\n{} > {} STANDARD_ERROR", descriptor.className, descriptor.name)
+								stdErrEvents.each { event ->
+									logger.lifecycle("    {}", event.message.trim())
+								}
 							}
-						}
-						if (stdOutEvents && !stdOutEvents.empty) {
-							logger.lifecycle("\n{} > {} STANDARD_OUT", descriptor.className, descriptor.name)
-							stdOutEvents.each { event ->
-								logger.lifecycle("    {}", event.message.trim())
+							if (stdOutEvents && !stdOutEvents.empty) {
+								logger.lifecycle("\n{} > {} STANDARD_OUT", descriptor.className, descriptor.name)
+								stdOutEvents.each { event ->
+									logger.lifecycle("    {}", event.message.trim())
+								}
 							}
 						}
 					}
-				}
+				})
 			}
 			if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_1_9)) {
 				jvmArgs(jpmsOptions)

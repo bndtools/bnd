@@ -32,7 +32,6 @@ import aQute.lib.strings.Strings;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.artifacts.Configuration;
-import org.gradle.api.artifacts.Dependency;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.FileCollection;
@@ -64,7 +63,9 @@ import org.gradle.work.NormalizeLineEndings;
  * set.</li>
  * <li>bundles - The bundles to added to a FileSetRepository for non-Bnd
  * Workspace builds. The default is "sourceSets.main.runtimeClasspath" plus
- * "configurations.archives.artifacts.files". This must not be used for Bnd
+ * "configurations.archives.artifacts.files" (or
+ * "configurations.runtimeElements.allArtifacts.files" when the "archives"
+ * configuration is not present). This must not be used for Bnd
  * Workspace builds.</li>
  * <li>ignoreFailures - If true the task will not fail if the execution fails.
  * The default is false.</li>
@@ -262,17 +263,23 @@ public abstract class AbstractBndrun extends DefaultTask {
 				.getRelease()
 				.map(Object::toString)
 				.getOrElse(t.getTargetCompatibility()));
+		// The archives configuration is deprecated and removed in Gradle 10.
+		// When it is absent, use the artifacts of the runtimeElements configuration.
 		Configuration archivesConfiguration = project.getConfigurations()
-			.getByName(Dependency.ARCHIVES_CONFIGURATION);
-		artifacts = archivesConfiguration.getArtifacts()
-			.getFiles();
+			.findByName("archives");
+		artifacts = (archivesConfiguration != null) ? archivesConfiguration.getArtifacts()
+			.getFiles()
+			: project.getConfigurations()
+				.getByName(mainSourceSet.getRuntimeElementsConfigurationName())
+				.getAllArtifacts()
+				.getFiles();
 		properties = objects.mapProperty(String.class, Object.class);
 		offline = objects.property(Boolean.class)
 			.convention(Boolean.valueOf(project.getGradle()
 				.getStartParameter()
 				.isOffline()));
 		bndWorkspace = objects.property(Workspace.class)
-			.value((Workspace) project.findProperty("bndWorkspace"));
+			.value(BndWorkspacePlugin.findBndWorkspace(project));
 		bndProject = objects.property(Project.class);
 
 		if (bndWorkspace.isPresent()) {

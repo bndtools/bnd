@@ -582,4 +582,29 @@ class TestBndPlugin extends Specification {
 		then: "the build succeeds"
 		result.task(":tasks").outcome == SUCCESS
 	}
+
+	def "Bnd Plugin parent property isolation on non-root workspace"() {
+		given:
+		File testProjectDir = new File(testResources, "workspaceplugin8-isolation")
+		testProjectDir.deleteDir()
+		copyDirectory(new File(testResources, "workspaceplugin8"), testProjectDir)
+		File workspaceBuildFile = new File(testProjectDir, "workspace/build.gradle")
+		workspaceBuildFile.text = workspaceBuildFile.text.replace(
+			"apply plugin: 'biz.aQute.bnd.workspace'",
+			"ext.bnd_defaultTask = 'check'\napply plugin: 'biz.aQute.bnd.workspace'\nassert project(':workspace:test.simple').defaultTasks == ['check']"
+		)
+
+		when:
+		// Gradle 9.6 deprecated implicit parent-project property lookup and Gradle 10 removed it
+		def result = TestHelper.getGradleRunner("9.6.0")
+				.withProjectDir(testProjectDir)
+				.withArguments("-Pbnd_plugin=${pluginClasspath}", "--warning-mode=fail", "--stacktrace", ":workspace:test.simple:testOSGi")
+				.forwardOutput()
+				.build()
+
+		then:
+		result.task(":workspace:test.simple:jar").outcome == SUCCESS
+		result.task(":workspace:test.simple:testOSGi").outcome == SUCCESS
+		new File(testProjectDir, "workspace/test.simple/generated/test-reports/testOSGi/TEST-test.simple-0.0.0.xml").isFile()
+	}
 }
