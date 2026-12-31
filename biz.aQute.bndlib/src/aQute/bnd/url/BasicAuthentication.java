@@ -11,9 +11,9 @@ import javax.net.ssl.HttpsURLConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import aQute.bnd.osgi.SecretRedactor;
 import aQute.lib.base64.Base64;
 import aQute.lib.converter.Converter;
-import aQute.libg.cryptography.SHA1;
 import aQute.service.reporter.Reporter;
 
 /**
@@ -42,7 +42,6 @@ public class BasicAuthentication extends DefaultURLConnectionHandler {
 	private String				password;
 	private String				user;
 	private String				authentication;
-	private String				sha;
 
 	public BasicAuthentication() {
 
@@ -67,17 +66,15 @@ public class BasicAuthentication extends DefaultURLConnectionHandler {
 
 	private void init(Map<String, String> map) {
 		if (this.password == null) {
-			error("No .password property set on this plugin %s", map);
+			error("No .password property set on this plugin");
 		}
 		if (this.user == null) {
-			error("No user property set on this plugin %s", map);
+			error("No user property set on this plugin");
 		}
 		String authString = user + ":" + password;
 		try {
 			String encoded = Base64.encodeBase64(authString.getBytes(UTF_8));
 			this.authentication = PREFIX_BASIC_AUTH + encoded;
-			sha = SHA1.digest(password.getBytes())
-				.asHex();
 		} catch (Exception e) {
 			// cannot happen, UTF-8 is always present
 		}
@@ -88,7 +85,7 @@ public class BasicAuthentication extends DefaultURLConnectionHandler {
 		if (connection instanceof HttpURLConnection && matches(connection) && password != null && user != null) {
 			if (!(connection instanceof HttpsURLConnection))
 				logger.debug("using basic authentication with http instead of https, this is very insecure: {}",
-					connection.getURL());
+					SecretRedactor.redactUrl(connection.getURL()));
 
 			connection.setRequestProperty(HEADER_AUTHORIZATION, authentication);
 		}
@@ -96,7 +93,8 @@ public class BasicAuthentication extends DefaultURLConnectionHandler {
 
 	@Override
 	public String toString() {
-		return "BasicAuthentication [password=" + sha + ", user=" + user + "]";
+		return "BasicAuthentication [password=" + (password == null ? "<unset>" : "<set-but-hidden>") + ", user=" + user
+			+ "]";
 	}
 
 }

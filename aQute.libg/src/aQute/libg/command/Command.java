@@ -11,9 +11,12 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -34,6 +37,7 @@ public class Command {
 	boolean						trace;
 	Reporter					reporter;
 	List<String>				arguments	= new ArrayList<>();
+	private final Set<String>	secretArguments = new HashSet<>();
 	Map<String, String>			variables	= new LinkedHashMap<>();
 	long						timeout		= 0;
 	File						cwd			= new File("").getAbsoluteFile();
@@ -89,7 +93,7 @@ public class Command {
 	public int execute(final InputStream in, Appendable stdout, Appendable stderr) throws Exception {
 		// Test System.in once since other threads can change during execution
 		final boolean systemIn = in == System.in;
-		logger.debug("executing cmd: {}", getArguments());
+		logger.debug("executing cmd: {}", safeArguments());
 
 		ProcessBuilder p = new ProcessBuilder(getArguments());
 		if (IO.isWindows()) {
@@ -113,7 +117,7 @@ public class Command {
 		Process process = this.process = p.start();
 
 		// Make sure the command will not linger when we go
-		Thread hook = new Thread(process::destroy, getArguments().toString());
+		Thread hook = new Thread(process::destroy, safeArguments().toString());
 		Runtime.getRuntime()
 			.addShutdownHook(hook);
 
@@ -198,8 +202,10 @@ public class Command {
 			inThread.interrupt();
 		}
 
-		logger.debug("cmd {} executed with result={}, result: {}/{}, timedout={}", getArguments(), exitValue, stdout,
-			stderr, timedout);
+		if (logger.isDebugEnabled()) {
+			logger.debug("cmd {} executed with result={}, result: {}/{}, timedout={}", safeArguments(), exitValue,
+				redact(String.valueOf(stdout)), redact(String.valueOf(stderr)), timedout);
+		}
 
 		if (timedout)
 			return TIMEDOUT;
@@ -209,6 +215,39 @@ public class Command {
 
 	public void add(String arg) {
 		arguments.add(arg);
+	}
+
+	/**
+	 * Adds an argument which must not appear in command descriptions or logs.
+	 * The argument is still visible to the operating system's process inspection.
+	 */
+	public void addSecret(String arg) {
+		arguments.add(arg);
+		secretArguments.add(arg);
+	}
+
+	private List<String> safeArguments() {
+		return arguments.stream()
+			.map(argument -> secretArguments.contains(argument) ? "<set-but-hidden>" : argument)
+			.collect(toList());
+	}
+
+	/**
+	 * Redacts marked argument values from diagnostic text.
+	 */
+	public String redact(String text) {
+		if (text == null) {
+			return null;
+		}
+		List<String> secrets = secretArguments.stream()
+			.filter(secret -> secret != null && !secret.isEmpty())
+			.sorted(Comparator.comparingInt(String::length).reversed())
+			.collect(toList());
+		if (!secrets.isEmpty()) {
+			String pattern = secrets.stream().map(Pattern::quote).collect(java.util.stream.Collectors.joining("|"));
+			text = Pattern.compile(pattern).matcher(text).replaceAll("<set-but-hidden>");
+		}
+		return text;
 	}
 
 	public void add(String... args) {
@@ -278,6 +317,7 @@ public class Command {
 
 	public Command full(String full) {
 		arguments.clear();
+		secretArguments.clear();
 		new QuotedTokenizer(full, " \t", false, true).stream()
 			.filter(token -> !token.isEmpty())
 			.forEachOrdered(this::add);
@@ -298,7 +338,7 @@ public class Command {
 		StringBuilder sb = new StringBuilder();
 		String del = "";
 
-		for (String argument : getArguments()) {
+		for (String argument : safeArguments()) {
 			sb.append(del);
 			sb.append(argument);
 			del = " ";
