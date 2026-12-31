@@ -53,7 +53,7 @@ import org.gradle.api.tasks.OutputDirectory;
  * set.</li>
  * <li>bundles - The bundles to added to a FileSetRepository for non-Bnd
  * Workspace builds. The default is "sourceSets.main.runtimeClasspath" plus
- * "configurations.archives.artifacts.files". This must not be used for Bnd
+ * "configurations.archives.artifacts.files" when present. This must not be used for Bnd
  * Workspace builds.</li>
  * <li>ignoreFailures - If true the task will not fail if the export fails. The
  * default is false.</li>
