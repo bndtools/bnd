@@ -197,8 +197,9 @@ public class BndWorkspaceService implements WorkspaceService {
 		}
 		boolean expanded = !request.has("expanded") || request.get("expanded").getAsBoolean();
 		boolean merged = !request.has("merged") || request.get("merged").getAsBoolean();
+		boolean showSecrets = request.has("showSecrets") && request.get("showSecrets").getAsBoolean();
 		return new BndEffectivePropertiesService().evaluate(file, snapshot == null ? null : snapshot.text(),
-			snapshot == null ? null : snapshot.version(), expanded, merged);
+			snapshot == null ? null : snapshot.version(), expanded, merged, showSecrets);
 	}
 
 	private Object executeLaunchPrepare(List<Object> args) throws Exception {

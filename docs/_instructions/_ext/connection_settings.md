@@ -47,6 +47,22 @@ You can create a log file specific for the connections by specifying:
 
 This file will contain the detailed trace output. The file given is relative to the working directory.
 
+### Accidental disclosure
+
+The Effective view hides known sensitive values by default. In Bndtools, use the
+**Show secrets** checkbox to reveal them temporarily; take care when sharing
+your screen. Raw references such as `${env;PASSWORD}` can still be displayed
+without expanding the value. The entire `-connection-settings` and `-plugin`
+values are hidden in the Effective view unless revealed.
+
+Redaction in views and diagnostics is best effort, not a security boundary.
+Use descriptive property names such as `repository.password` or `repository.token`:
+an alias with an unrelated name or a transformed secret may not be recognized.
+Review logs and diagnostic output before sharing them. Redaction does not protect
+workspace files, process environments, malicious plugins, or credentials exposed
+through operating-system process arguments (such as signing passwords).
+Avoid embedding credentials in URLs: URL cache metadata can retain the original URI.
+
 ## Syntax
 
 The settings files have the following XML structure:

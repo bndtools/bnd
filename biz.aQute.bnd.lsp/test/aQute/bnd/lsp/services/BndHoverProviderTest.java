@@ -19,6 +19,25 @@ import aQute.lib.io.IO;
 public class BndHoverProviderTest {
 
 	@Test
+	public void sensitiveMacroHoverDoesNotRevealValue(@TempDir Path dir) throws Exception {
+		Path file = dir.resolve("test.bnd");
+		String text = "repo.password: example-secret\nvalue: ${repo.password}\n";
+		Files.writeString(file, text);
+		String uri = file.toUri().toString();
+		BndWorkspaceManager manager = new BndWorkspaceManager();
+		try {
+			BndHoverProvider provider = new BndHoverProvider(manager);
+			BndDocumentModel model = new BndDocumentModel(uri, text);
+			Hover hover = provider.provideHover(model,
+				new HoverParams(new TextDocumentIdentifier(uri), new Position(1, 13)));
+			assertThat(hover.getContents().getRight().getValue()).contains("<set-but-hidden>")
+				.doesNotContain("example-secret");
+		} finally {
+			manager.shutdown();
+		}
+	}
+
+	@Test
 	public void testHoverOnInstruction() {
 		BndWorkspaceManager wsManager = new BndWorkspaceManager();
 		BndHoverProvider provider = new BndHoverProvider(wsManager);

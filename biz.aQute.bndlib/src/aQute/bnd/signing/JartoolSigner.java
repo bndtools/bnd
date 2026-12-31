@@ -143,12 +143,12 @@ public class JartoolSigner implements Plugin, SignerPlugin, RegistryPlugin {
 
 		if (keypass != null) {
 			command.add("-keypass");
-			command.add(keypass);
+			command.addSecret(keypass);
 		}
 
 		if (storepass != null) {
 			command.add("-storepass");
-			command.add(storepass);
+			command.addSecret(storepass);
 		}
 
 		if (sigFile != null) {
@@ -184,9 +184,10 @@ public class JartoolSigner implements Plugin, SignerPlugin, RegistryPlugin {
 		StringBuilder err = new StringBuilder();
 		int exitValue = command.execute(out, err);
 		if (exitValue != 0) {
-			builder.error("Signing Jar out: %s%nerr: %s", out, err);
+			builder.error("Signing Jar out: %s%nerr: %s", command.redact(out.toString()),
+				command.redact(err.toString()));
 		} else {
-			logger.debug("Signing Jar out: {}\nerr: {}", out, err);
+			logger.debug("Signing Jar out: {}\nerr: {}", command.redact(out.toString()), command.redact(err.toString()));
 		}
 
 		Jar signed = new Jar(tmp);
